@@ -10,7 +10,7 @@
 | :--- | :--- |
 | **Атауы / Нұсқасы** | `aizer` · `v0.2.2` (`kz.aizer.app`) |
 | **Платформа** | Android 10+ (`minSdk 29`, `targetSdk 34`, негізгі мақсат — Android 12), `arm64-v8a` |
-| **APK файлы** | `aizer-0.2.2.apk` (**~45.16 MB**, `arm64-v8a`, [GitHub Releases](https://github.com/kuanyshbekzigit122/aizer/releases/latest)) |
+| **APK файлы** | `aizer-0.2.2.apk` (**45.16 MB**, `47 358 621` байт, `arm64-v8a`, [GitHub Releases](https://github.com/kuanyshbekzigit122/aizer/releases/latest)) |
 | **Қозғалтқыш** | [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) (`dkaraush/tinyasr`, Rust + JNI) + `tinylid` + `Silero VAD` |
 | **RAM тұтынуы** | Бір уақытта жадта тек 1 ASR модель (~46 MB) |
 | **Қаріп** | `Onest` (`Ә, Ғ, Қ, Ң, Ө, Ұ, Ү, Һ, І` толық қолдауымен) |
