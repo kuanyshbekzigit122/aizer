@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">aizer</string>
+    <string name="accessibility_service_label">aizer — TikTok/Instagram визуализаторы</string>
+    <string name="accessibility_service_description">Экран мазмұнын оқымайды. Тек TikTok немесе Instagram ашылғанын анықтап, dot-grid аудиовизуализаторын көрсетеді.</string>
+    <string name="notif_channel_name">aizer оверлей қызметі</string>
+    <string name="notif_channel_desc">Оффлайн дауысты тану және қалқымалы субтитр жұмысы</string>
+</resources>
