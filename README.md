@@ -4,7 +4,7 @@
 
 ## Жүктеп алу
 
-Соңғы дайын APK-ны [Releases](https://github.com/kuanyshbekzigit122/aizer/releases/latest) бетінен жүктеп алыңыз (`aizer-0.3.0.apk`, `arm64-v8a`, Android 10+ / 12+).
+Соңғы дайын APK-ны [Releases](https://github.com/kuanyshbekzigit122/aizer/releases/latest) бетінен жүктеп алыңыз (`aizer-0.3.1.apk`, `arm64-v8a`, Android 10+ / 12+).
 
 Орнатылғаннан кейін келесі нұсқаларды сырттан APK тасымай-ақ **Баптау → Жаңарту** бөлімінен бір батырмамен жаңартуға болады (`kuanyshbekzigit122/aizer` әдепкі ретінде орнатылған).
 

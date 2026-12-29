@@ -17,7 +17,10 @@ import android.graphics.drawable.GradientDrawable
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
@@ -43,32 +46,47 @@ import kotlinx.coroutines.withContext
 import kz.aizer.app.AizerApp
 import kz.aizer.app.MainActivity
 import kz.aizer.app.R
+import kz.aizer.app.asr.AsrPerfStats
 import kz.aizer.app.asr.ModelCatalog
 import kz.aizer.app.asr.TinyAsrEngine
 import kz.aizer.app.audio.AudioCaptureController
 import kz.aizer.app.audio.CaptureCallbacks
 import kz.aizer.app.data.AizerSettings
+import kz.aizer.app.data.AsrSpeedMode
 import kz.aizer.app.data.AudioSourceMode
 import kz.aizer.app.data.VisualizerPosition
 import kz.aizer.app.watcher.AppWatcherAccessibilityService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Foreground service hosting 4 clean overlay layers:
- * 1) FloatingBubbleView (magnetic edge-snap button)
- * 2) AuraTrailView (pastel drag trail shown ONLY while dragging)
- * 3) Edge DotGridView (SEPARATE full-width, frameless, FLAG_NOT_TOUCHABLE layer along the
- *    bottom/top/center edge that blooms ONLY when voice is detected inside TikTok/Instagram!)
- * 4) OverlayCaptionPanel (high-contrast obsidian subtitle capsule positioned cleanly ABOVE the dots)
+ * Foreground service hosting 4 clean overlay layers + low-latency ASR pipeline:
+ * - Pre-warms kk-ky model when bubble appears (0 ms load wait on first tap)
+ * - Reuses loaded model in RAM across collapse/expand and Mic/Video switches
+ * - Batches exact 640-sample (40 ms) tinyasr::FR frames (160 ms / 240 ms) to cut JNI overhead
+ * - Runs tinylid asynchronously on a separate low-priority 1-thread dispatcher so it NEVER
+ *   blocks live Kazakh transcription
  */
 class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val asrDispatcher = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "aizer-asr-worker").apply { priority = Thread.MAX_PRIORITY - 1 }
-    }.asCoroutineDispatcher()
+    private val asrExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_MORE_FAVORABLE - 6)
+            r.run()
+        }, "aizer-asr-worker")
+    }
+    private val asrDispatcher = asrExecutor.asCoroutineDispatcher()
+    private val lidExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            r.run()
+        }, "aizer-lid-worker")
+    }
+    private val lidDispatcher = lidExecutor.asCoroutineDispatcher()
 
     private lateinit var wm: WindowManager
     private lateinit var bubbleView: FloatingBubbleView
@@ -85,7 +103,8 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
     private val asrEngine = TinyAsrEngine()
     private val captureController = AudioCaptureController()
 
-    private var settings = AizerSettings()
+    @Volatile private var settings = AizerSettings()
+    private var lastAppliedSpeedMode: AsrSpeedMode? = null
     private var foregroundPkg = ""
     private var bubbleAdded = false
     private var auraAdded = false
@@ -93,29 +112,40 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
     private var dotGridAdded = false
     private var captionAdded = false
     private var expanded = false
-    private var paused = false
+    @Volatile private var paused = false
     private var sessionDotGridOverride: Boolean? = null
 
     private var activeSource = AudioSourceMode.MIC
     private var mediaProjection: MediaProjection? = null
+    private var prewarmJob: Job? = null
     private var captureJob: Job? = null
     private var autoCollapseJob: Job? = null
     private var asrChannel: Channel<FloatArray>? = null
     private var asrWorkerJob: Job? = null
+    private var lidJob: Job? = null
 
     @Volatile private var finalText = ""
     @Volatile private var partialText = ""
     @Volatile private var bannerText: String? = null
     @Volatile private var bannerPackId: String? = null
     @Volatile private var lastSpeechMs = 0L
+    @Volatile private var lastRenderedSignature = ""
 
-    // Rolling 6 s buffer for tinylid spoken-language identification
-    private val lidRing = FloatArray(16_000 * 6)
+    // Frame-aligned batch accumulator (640 samples = 40 ms tinyasr::FR)
+    private val batchLock = Any()
+    private var asrBatchBuf = FloatArray(640 * 4)
+    private var asrBatchPos = 0
+
+    // Rolling 3 s buffer for asynchronous tinylid checks (2x smaller & off critical path!)
+    private val lidRing = FloatArray(16_000 * 3)
     private var lidWrite = 0
     private var lidFilled = 0
-    private var lastLidCheckMs = 0L
+    private val lidInFlight = AtomicBoolean(false)
+    @Volatile private var needLidCheck = true
+    @Volatile private var lastLidCheckMs = 0L
     private var lidCandidateStreak = 0
     private var lastLidCandidateLang: String? = null
+    private var lastSuggestPackId: String? = null
 
     private var dragDownX = 0f
     private var dragDownY = 0f
@@ -172,6 +202,7 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
             else -> {
                 promoteForeground(withProjection = false)
                 ensureBubbleVisible()
+                prewarmModelInBackground()
                 return START_STICKY
             }
         }
@@ -191,10 +222,38 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
         }
     }
 
+    /** Pre-loads kk-ky onto big cores as soon as bubble appears so first tap starts instantly. */
+    private fun prewarmModelInBackground() {
+        if (prewarmJob?.isActive == true || asrEngine.isModelLoaded) return
+        prewarmJob = serviceScope.launch {
+            val app = AizerApp.instance
+            app.modelManager.ensureBundledAssetsReady()
+            val packId = settings.pinnedPackId ?: settings.activePackId
+            val speed = settings.speedMode
+            val wantLid = settings.autoLanguageSwitch && settings.pinnedPackId == null
+            withContext(asrDispatcher) {
+                asrEngine.prepareThread()
+                val packFile = app.modelManager.getPackFile(packId)
+                    ?: app.modelManager.getPackFile(ModelCatalog.DEFAULT_PACK_ID)
+                if (packFile != null) {
+                    val resolvedId = if (app.modelManager.getPackFile(packId) != null) packId else ModelCatalog.DEFAULT_PACK_ID
+                    asrEngine.loadPack(resolvedId, packFile, app.modelManager.getSileroVadFile(), speedMode = speed)
+                    _perfStats.value = asrEngine.perfStats
+                }
+            }
+            if (wantLid) {
+                withContext(lidDispatcher) {
+                    asrEngine.loadLid(app.modelManager.getTinyLidFile(), app.modelManager.getSileroVadFile())
+                }
+            }
+        }
+    }
+
     private fun observeFlows() {
         val app = AizerApp.instance
         serviceScope.launch {
             app.preferencesStore.settingsFlow.collectLatest { s ->
+                val prevSpeed = lastAppliedSpeedMode
                 val sourceUnset = !expanded
                 settings = s
                 if (sourceUnset) activeSource = s.defaultAudioSource
@@ -206,12 +265,36 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
                 dotGridWindow.dynamicStops = dyn?.dotStops
                 applyOverlayAppearance()
                 refreshPanelText()
+
+                // Live-apply speed mode changes (beam / lowCpu / batchFrames) immediately
+                if (prevSpeed != null && prevSpeed != s.speedMode && expanded) {
+                    val desiredSize = 640 * s.speedMode.batchFrames
+                    synchronized(batchLock) {
+                        if (asrBatchBuf.size != desiredSize) {
+                            asrBatchBuf = FloatArray(desiredSize)
+                            asrBatchPos = 0
+                        }
+                    }
+                    serviceScope.launch(asrDispatcher) {
+                        val lang = asrEngine.activeLangCode ?: ""
+                        if (asrEngine.isModelLoaded) {
+                            asrEngine.startSession(lang, s.speedMode)
+                            _perfStats.value = asrEngine.perfStats
+                        }
+                    }
+                }
+                lastAppliedSpeedMode = s.speedMode
             }
         }
         serviceScope.launch {
             AppWatcherAccessibilityService.foregroundPackage.collectLatest { pkg ->
-                foregroundPkg = pkg
-                applyOverlayAppearance()
+                if (pkg != foregroundPkg) {
+                    foregroundPkg = pkg
+                    // Trigger one fresh tinylid check when user switches videos/apps
+                    needLidCheck = true
+                    lastSuggestPackId = null
+                    applyOverlayAppearance()
+                }
             }
         }
     }
@@ -234,7 +317,6 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
         val overlayType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         val dm = resources.displayMetrics
 
-        // 1) Floating bubble
         val bubbleSize = dp(64)
         bubbleView = FloatingBubbleView(this)
         bubbleLp = WindowManager.LayoutParams(
@@ -271,10 +353,7 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
                         bubbleLp.y = (dragStartWinY + dy).roundToInt().coerceIn(dp(24), dm.heightPixels - bubbleSize - dp(24))
                         runCatching { wm.updateViewLayout(bubbleView, bubbleLp) }
                         if (settings.auraEnabled && auraAdded) {
-                            auraTrailView.emitPoint(
-                                bubbleLp.x + bubbleSize / 2f,
-                                bubbleLp.y + bubbleSize / 2f
-                            )
+                            auraTrailView.emitPoint(bubbleLp.x + bubbleSize / 2f, bubbleLp.y + bubbleSize / 2f)
                         }
                         val inDismiss = event.rawY > dm.heightPixels - dp(125)
                         dismissZone.scaleX = if (inDismiss) 1.18f else 1f
@@ -302,10 +381,7 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
             }
         }
 
-        // 2) Drag aura trail canvas (added strictly while dragging; alpha <= 0.65 for Android 12 safety)
-        auraTrailView = AuraTrailView(this).apply {
-            onIdle = { hideAuraTrail() }
-        }
+        auraTrailView = AuraTrailView(this).apply { onIdle = { hideAuraTrail() } }
         auraLp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -314,11 +390,8 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            alpha = 0.65f
-        }
+        ).apply { alpha = 0.65f }
 
-        // 3) Bottom dismiss target "×" shown while dragging bubble
         dismissZone = TextView(this).apply {
             text = "×"
             setTextColor(Color.WHITE)
@@ -339,8 +412,6 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
             y = dp(40)
         }
 
-        // 4) SEPARATE frameless edge-to-edge Dot-Grid Matrix window (FLAG_NOT_TOUCHABLE!)
-        // Touches pass 100% straight through to TikTok / Instagram buttons & scrolling!
         dotGridWindow = DotGridView(this, columns = 26, rows = 7)
         dotGridLp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -352,12 +423,10 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            // Stay under Android 12 max_obscuring_opacity (0.8) so touches never get blocked
             alpha = 0.76f
             y = 0
         }
 
-        // 5) High-contrast subtitle capsule positioned cleanly ABOVE the dot-grid matrix
         captionPanel = OverlayCaptionPanel(this, this)
         captionLp = WindowManager.LayoutParams(
             dm.widthPixels - dp(24),
@@ -432,7 +501,6 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
             }
             dotGridLp.y = when (settings.visualizerPosition) {
                 VisualizerPosition.CENTER -> 0
-                // Edge-embedded right into bottom/top margin (with subtle user offset)
                 else -> (edgeBaseOffset - dp(32)).coerceAtLeast(0)
             }
             if (!dotGridAdded) {
@@ -443,11 +511,9 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
             } else {
                 runCatching { wm.updateViewLayout(dotGridWindow, dotGridLp) }
             }
-        } else {
-            if (dotGridAdded) {
-                runCatching { wm.removeView(dotGridWindow) }
-                dotGridAdded = false
-            }
+        } else if (dotGridAdded) {
+            runCatching { wm.removeView(dotGridWindow) }
+            dotGridAdded = false
         }
     }
 
@@ -510,6 +576,7 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
     private fun expandAndListen() {
         expanded = true
         paused = false
+        needLidCheck = true
         lastSpeechMs = SystemClock.uptimeMillis()
         if (!captionAdded) {
             runCatching {
@@ -558,22 +625,41 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
             MediaProjectionConsentActivity.launch(this)
             return
         }
+
+        val batchSize = 640 * settings.speedMode.batchFrames
+        synchronized(batchLock) {
+            asrBatchBuf = FloatArray(batchSize)
+            asrBatchPos = 0
+        }
+        lidWrite = 0
+        lidFilled = 0
+        needLidCheck = true
+        lastSuggestPackId = null
+
         captureJob = serviceScope.launch {
             val app = AizerApp.instance
             app.modelManager.ensureBundledAssetsReady()
             val packId = settings.pinnedPackId ?: settings.activePackId
+            val speed = settings.speedMode
+            val wantLid = settings.autoLanguageSwitch && settings.pinnedPackId == null
+
             val modelLoaded = withContext(asrDispatcher) {
                 asrEngine.prepareThread()
-                asrEngine.loadLid(app.modelManager.getTinyLidFile(), app.modelManager.getSileroVadFile())
                 val packFile = app.modelManager.getPackFile(packId)
                     ?: app.modelManager.getPackFile(ModelCatalog.DEFAULT_PACK_ID)
                 if (packFile != null) {
-                    asrEngine.loadPack(
-                        packId = if (app.modelManager.getPackFile(packId) != null) packId else ModelCatalog.DEFAULT_PACK_ID,
-                        asrFile = packFile,
-                        vadFile = app.modelManager.getSileroVadFile()
-                    )
+                    val resolvedId = if (app.modelManager.getPackFile(packId) != null) packId else ModelCatalog.DEFAULT_PACK_ID
+                    // Reuses warm model in RAM if already loaded (<1 ms instead of ~1 s reload!)
+                    asrEngine.loadPack(resolvedId, packFile, app.modelManager.getSileroVadFile(), speedMode = speed).also {
+                        _perfStats.value = asrEngine.perfStats
+                    }
                 } else false
+            }
+
+            if (wantLid && !asrEngine.isLidLoaded) {
+                serviceScope.launch(lidDispatcher) {
+                    asrEngine.loadLid(app.modelManager.getTinyLidFile(), app.modelManager.getSileroVadFile())
+                }
             }
 
             if (!modelLoaded) {
@@ -589,60 +675,91 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
                 refreshPanelText()
             }
 
-            val channel = Channel<FloatArray>(capacity = 96, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+            // Small bounded queue (drops oldest stalled batch instead of building multi-second lag!)
+            val channel = Channel<FloatArray>(capacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
             asrChannel = channel
             asrWorkerJob = serviceScope.launch(asrDispatcher) {
-                for (chunkCopy in channel) {
+                for (batch in channel) {
                     if (paused || !modelLoaded) continue
-                    maybeAutoSwitchLanguage()
-                    val upd = asrEngine.pushAudio(chunkCopy, chunkCopy.size)
+                    val upd = asrEngine.pushAudio(batch, batch.size)
+                    _perfStats.value = asrEngine.perfStats
                     if (upd != null) {
                         lastSpeechMs = SystemClock.uptimeMillis()
                         finalText = upd.fullReplaced ?: upd.committedWords
                         partialText = upd.partialText
-                        serviceScope.launch(Dispatchers.Main.immediate) {
-                            refreshPanelText()
-                        }
+                        mainHandler.post { refreshPanelText() }
                     }
                 }
             }
 
+            var prevHadSilence = false
             captureController.runCapture(
                 source = activeSource,
                 mediaProjection = mediaProjection,
                 callbacks = CaptureCallbacks(
                     onAudioChunk = { samples, count, bands, rms ->
-                        _liveBands.value = bands
+                        if (_liveBands.subscriptionCount.value > 0) {
+                            _liveBands.value = bands
+                        }
                         val now = SystemClock.uptimeMillis()
-                        if (rms > 0.014f) lastSpeechMs = now
-                        // Dot-grid matrix blooms strictly while voice is actively detected (or text streaming)
-                        val speechActive = !paused && (rms > 0.014f || (now - lastSpeechMs) < 950L || partialText.isNotBlank())
+                        val voicedNow = rms > 0.014f
+                        if (voicedNow) {
+                            if (prevHadSilence && (now - lastSpeechMs) > 2500L) {
+                                // Fresh speech after long pause (e.g. scrolled to next TikTok video)
+                                needLidCheck = true
+                            }
+                            lastSpeechMs = now
+                            prevHadSilence = false
+                        } else if ((now - lastSpeechMs) > 1500L) {
+                            prevHadSilence = true
+                        }
 
-                        serviceScope.launch(Dispatchers.Main.immediate) {
+                        val speechActive = !paused && (voicedNow || (now - lastSpeechMs) < 900L || partialText.isNotBlank())
+                        mainHandler.post {
                             bubbleView.rmsLevel = (rms * 5f).coerceIn(0f, 1f)
                             if (dotGridAdded) {
                                 dotGridWindow.updateLevels(bands, isSpeechDetected = speechActive)
                             }
                         }
+
                         if (paused || !modelLoaded) return@CaptureCallbacks
 
-                        for (i in 0 until count) {
-                            lidRing[lidWrite] = samples[i]
-                            lidWrite = (lidWrite + 1) % lidRing.size
-                            if (lidFilled < lidRing.size) lidFilled++
+                        // Track 3s rolling window ONLY when auto language detection is enabled
+                        if (settings.autoLanguageSwitch && settings.pinnedPackId == null) {
+                            for (i in 0 until count) {
+                                lidRing[lidWrite] = samples[i]
+                                lidWrite = (lidWrite + 1) % lidRing.size
+                                if (lidFilled < lidRing.size) lidFilled++
+                            }
+                            if (needLidCheck && voicedNow && lidFilled >= 16_000 * 2 && (now - lastLidCheckMs) > 5500L) {
+                                scheduleAsyncLidCheck(now)
+                            }
                         }
 
-                        channel.trySend(samples.copyOf(count))
+                        // Batch exact 640-sample frames into 160ms/240ms chunks before JNI push
+                        synchronized(batchLock) {
+                            var srcOff = 0
+                            while (srcOff < count) {
+                                val copyLen = minOf(count - srcOff, asrBatchBuf.size - asrBatchPos)
+                                System.arraycopy(samples, srcOff, asrBatchBuf, asrBatchPos, copyLen)
+                                asrBatchPos += copyLen
+                                srcOff += copyLen
+                                if (asrBatchPos >= asrBatchBuf.size) {
+                                    channel.trySend(asrBatchBuf.copyOf())
+                                    asrBatchPos = 0
+                                }
+                            }
+                        }
                     },
                     onSilentBlockedHint = {
-                        serviceScope.launch(Dispatchers.Main.immediate) {
+                        mainHandler.post {
                             bannerText = "Бұл қолданба ішкі дыбысқа тыйым салған — «Мик» режиміне ауысыңыз"
                             bannerPackId = null
                             refreshPanelText()
                         }
                     },
                     onError = { msg ->
-                        serviceScope.launch(Dispatchers.Main.immediate) {
+                        mainHandler.post {
                             bannerText = msg
                             bannerPackId = null
                             refreshPanelText()
@@ -653,68 +770,88 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
         }
     }
 
-    private suspend fun maybeAutoSwitchLanguage() {
-        if (!settings.autoLanguageSwitch || settings.pinnedPackId != null) return
-        val now = SystemClock.uptimeMillis()
-        if (now - lastLidCheckMs < 3200L || lidFilled < 16_000 * 2) return
-        lastLidCheckMs = now
+    /**
+     * Runs tinylid OFF the critical ASR thread (1 background thread, 3s window, triggered only
+     * at session start or after >=2.5s silence / app change).
+     */
+    private fun scheduleAsyncLidCheck(nowMs: Long) {
+        if (!asrEngine.isLidLoaded || !lidInFlight.compareAndSet(false, true)) return
+        lastLidCheckMs = nowMs
+        needLidCheck = false
 
-        val ordered = FloatArray(lidFilled)
-        val start = if (lidFilled < lidRing.size) 0 else lidWrite
-        for (i in 0 until lidFilled) {
+        val snapshotLen = lidFilled
+        val ordered = FloatArray(snapshotLen)
+        val start = if (snapshotLen < lidRing.size) 0 else lidWrite
+        for (i in 0 until snapshotLen) {
             ordered[i] = lidRing[(start + i) % lidRing.size]
         }
 
-        val candidates = "kk,ru,en,uk,tr,uz,az,ko,ja,zh,ar,fr,de,es"
-        val res = asrEngine.detectLanguage(ordered, ordered.size, candidates) ?: return
-        if (res.probability < 0.58f) return
+        lidJob = serviceScope.launch(lidDispatcher) {
+            try {
+                val app = AizerApp.instance
+                val installed = app.modelManager.installedIds.value
+                // Minimal candidate set: installed packs + ru/en for one-tap download prompt
+                val candSet = linkedSetOf("kk")
+                installed.forEach { id -> ModelCatalog.findById(id)?.languages?.let(candSet::addAll) }
+                if ("en-ru-uk" !in installed) {
+                    candSet.add("ru")
+                    candSet.add("en")
+                }
+                if (candSet.size <= 1) return@launch
 
-        val app = AizerApp.instance
-        val installed = app.modelManager.installedIds.value
-        val targetPack = ModelCatalog.findBestPackForLanguage(res.langCode, installed) ?: return
+                val res = asrEngine.detectLanguage(ordered, ordered.size, candSet.joinToString(",")) ?: return@launch
+                if (res.probability < 0.62f) return@launch
 
-        if (targetPack.id == asrEngine.loadedPackId &&
-            asrEngine.activeLangCode?.startsWith(res.langCode, ignoreCase = true) == true
-        ) {
-            lidCandidateStreak = 0
-            lastLidCandidateLang = null
-            return
-        }
+                val targetPack = ModelCatalog.findBestPackForLanguage(res.langCode, installed) ?: return@launch
+                if (targetPack.id == asrEngine.loadedPackId &&
+                    asrEngine.activeLangCode?.startsWith(res.langCode, ignoreCase = true) == true
+                ) {
+                    lidCandidateStreak = 0
+                    lastLidCandidateLang = null
+                    return@launch
+                }
 
-        if (lastLidCandidateLang == res.langCode) {
-            lidCandidateStreak++
-        } else {
-            lastLidCandidateLang = res.langCode
-            lidCandidateStreak = 1
-        }
-        if (lidCandidateStreak < 2) return
-        lidCandidateStreak = 0
+                if (lastLidCandidateLang == res.langCode) {
+                    lidCandidateStreak++
+                } else {
+                    lastLidCandidateLang = res.langCode
+                    lidCandidateStreak = 1
+                }
+                if (lidCandidateStreak < 2) {
+                    needLidCheck = true
+                    return@launch
+                }
+                lidCandidateStreak = 0
 
-        if (targetPack.id in installed) {
-            val file = app.modelManager.getPackFile(targetPack.id) ?: return
-            serviceScope.launch(Dispatchers.Main.immediate) {
-                bubbleView.visualState = BubbleVisualState.SWITCHING
-            }
-            val ok = if (targetPack.id == asrEngine.loadedPackId) {
-                asrEngine.startSession(res.langCode)
-            } else {
-                asrEngine.loadPack(targetPack.id, file, app.modelManager.getSileroVadFile(), res.langCode)
-            }
-            if (ok) {
-                app.preferencesStore.update { it.copy(activePackId = targetPack.id) }
-                bannerText = null
-                bannerPackId = null
-            }
-            serviceScope.launch(Dispatchers.Main.immediate) {
-                updateBubbleState()
-                refreshPanelText()
-            }
-        } else {
-            val langName = ModelCatalog.languageLabelKk(res.langCode)
-            serviceScope.launch(Dispatchers.Main.immediate) {
-                bannerText = "$langName анықталды · Жүктеп алу (${targetPack.sizeMb} MB)"
-                bannerPackId = targetPack.id
-                refreshPanelText()
+                if (targetPack.id in installed) {
+                    val file = app.modelManager.getPackFile(targetPack.id) ?: return@launch
+                    val speed = settings.speedMode
+                    mainHandler.post { bubbleView.visualState = BubbleVisualState.SWITCHING }
+                    // Perform actual model switch strictly on asrDispatcher
+                    val ok = withContext(asrDispatcher) {
+                        asrEngine.loadPack(targetPack.id, file, app.modelManager.getSileroVadFile(), res.langCode, speed)
+                    }
+                    if (ok) {
+                        _perfStats.value = asrEngine.perfStats
+                        app.preferencesStore.update { it.copy(activePackId = targetPack.id) }
+                        bannerText = null
+                        bannerPackId = null
+                    }
+                    mainHandler.post {
+                        updateBubbleState()
+                        refreshPanelText()
+                    }
+                } else if (lastSuggestPackId != targetPack.id) {
+                    lastSuggestPackId = targetPack.id
+                    val langName = ModelCatalog.languageLabelKk(res.langCode)
+                    mainHandler.post {
+                        bannerText = "$langName анықталды · Жүктеп алу (${targetPack.sizeMb} MB)"
+                        bannerPackId = targetPack.id
+                        refreshPanelText()
+                    }
+                }
+            } finally {
+                lidInFlight.set(false)
             }
         }
     }
@@ -723,6 +860,8 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
         captureController.stopImmediate()
         captureJob?.cancel()
         captureJob = null
+        lidJob?.cancel()
+        lidJob = null
         asrChannel?.close()
         asrChannel = null
         asrWorkerJob?.cancel()
@@ -738,6 +877,9 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
         } else {
             langCode
         }
+        val sig = "$finalText|$partialText|${activeSource.name}|$langLabel|$paused|$bannerText|$bannerPackId"
+        if (sig == lastRenderedSignature) return
+        lastRenderedSignature = sig
         captionPanel.updateState(
             finalText = finalText,
             partialText = partialText,
@@ -749,7 +891,6 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
         )
     }
 
-    // --- OverlayCaptionPanel.Callbacks ---
     override fun onSwitchSource(source: AudioSourceMode) {
         if (source == activeSource && (source == AudioSourceMode.MIC || mediaProjection != null)) return
         activeSource = source
@@ -849,6 +990,7 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
 
     override fun onDestroy() {
         _isRunning.value = false
+        prewarmJob?.cancel()
         stopCapturePipeline()
         autoCollapseJob?.cancel()
         mediaProjection?.stop()
@@ -858,11 +1000,17 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
         syncDotGridWindow(false)
         if (captionAdded) runCatching { wm.removeView(captionPanel) }
         if (bubbleAdded) runCatching { wm.removeView(bubbleView) }
-        val releaseExecutor = Executors.newSingleThreadExecutor()
-        releaseExecutor.execute {
-            runCatching { asrEngine.release() }
-            asrDispatcher.close()
-            releaseExecutor.shutdown()
+        val cleanup = Executors.newSingleThreadExecutor()
+        cleanup.execute {
+            runCatching {
+                // Ensure no in-flight lid call remains before freeing native handles
+                lidExecutor.shutdown()
+                lidExecutor.awaitTermination(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                asrExecutor.shutdown()
+                asrExecutor.awaitTermination(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+                asrEngine.release()
+            }
+            cleanup.shutdown()
         }
         serviceScope.cancel()
         super.onDestroy()
@@ -917,5 +1065,8 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
 
         private val _liveBands = MutableStateFlow(FloatArray(18))
         val liveBands: StateFlow<FloatArray> = _liveBands.asStateFlow()
+
+        private val _perfStats = MutableStateFlow(AsrPerfStats())
+        val perfStats: StateFlow<AsrPerfStats> = _perfStats.asStateFlow()
     }
 }

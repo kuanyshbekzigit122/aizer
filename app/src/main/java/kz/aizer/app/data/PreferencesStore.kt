@@ -16,6 +16,15 @@ enum class AppThemeMode(val labelKk: String) {
     DARK("Қараңғы")
 }
 
+enum class AsrSpeedMode(val labelKk: String, val beam: Int, val lowCpu: Int, val batchFrames: Int) {
+    /** Greedy everywhere + 10s EOU window + 240 ms batching: fastest response on mid-range phones. */
+    FAST("Жылдам", beam = 1, lowCpu = 1, batchFrames = 6),
+    /** Greedy live updates + beam=2 sentence commits + 10s EOU window + 160 ms batching. */
+    BALANCED("Баланс", beam = 2, lowCpu = 1, batchFrames = 4),
+    /** Full beam=4 re-decodes & 30s EOU window (highest accuracy, heaviest CPU). */
+    ACCURATE("Дәл", beam = 4, lowCpu = 0, batchFrames = 4)
+}
+
 enum class AudioSourceMode(val labelKk: String) {
     MIC("Мик"),
     INTERNAL("Видео")
@@ -44,6 +53,7 @@ enum class AuraTheme(val labelKk: String) {
 data class AizerSettings(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
+    val speedMode: AsrSpeedMode = AsrSpeedMode.BALANCED,
     val defaultAudioSource: AudioSourceMode = AudioSourceMode.MIC,
     val autoLanguageSwitch: Boolean = true,
     val activePackId: String = ModelCatalog.DEFAULT_PACK_ID,
@@ -74,6 +84,7 @@ class PreferencesStore(private val context: Context) {
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val SPEED_MODE = stringPreferencesKey("speed_mode")
         val AUDIO_SOURCE = stringPreferencesKey("audio_source")
         val AUTO_LANG = booleanPreferencesKey("auto_lang")
         val ACTIVE_PACK = stringPreferencesKey("active_pack")
@@ -98,6 +109,8 @@ class PreferencesStore(private val context: Context) {
         themeMode = p[Keys.THEME_MODE]?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
             ?: AppThemeMode.SYSTEM,
         dynamicColor = p[Keys.DYNAMIC_COLOR] ?: true,
+        speedMode = p[Keys.SPEED_MODE]?.let { runCatching { AsrSpeedMode.valueOf(it) }.getOrNull() }
+            ?: AsrSpeedMode.BALANCED,
         defaultAudioSource = p[Keys.AUDIO_SOURCE]?.let { runCatching { AudioSourceMode.valueOf(it) }.getOrNull() }
             ?: AudioSourceMode.MIC,
         autoLanguageSwitch = p[Keys.AUTO_LANG] ?: true,
@@ -129,6 +142,7 @@ class PreferencesStore(private val context: Context) {
             val next = transform(readFrom(p))
             p[Keys.THEME_MODE] = next.themeMode.name
             p[Keys.DYNAMIC_COLOR] = next.dynamicColor
+            p[Keys.SPEED_MODE] = next.speedMode.name
             p[Keys.AUDIO_SOURCE] = next.defaultAudioSource.name
             p[Keys.AUTO_LANG] = next.autoLanguageSwitch
             p[Keys.ACTIVE_PACK] = next.activePackId

@@ -27,7 +27,7 @@ data class CaptureCallbacks(
  */
 class AudioCaptureController(
     private val sampleRate: Int = 16_000,
-    private val chunkSamples: Int = 512 // 32 ms frames (ideal for Silero VAD & 30fps visualizer)
+    private val chunkSamples: Int = 640 // Exact 40 ms frame matching tinyasr::FR (zero pending misalignment!)
 ) {
     private val fftAnalyzer = FftAnalyzer(bandCount = 18, fftSize = 512)
 
@@ -119,7 +119,7 @@ class AudioCaptureController(
                     if (source == AudioSourceMode.INTERNAL) {
                         if (rms < 0.00015f) {
                             silentChunks++
-                            if (silentChunks > 160 && !hintedBlocked) {
+                            if (silentChunks > 125 && !hintedBlocked) {
                                 hintedBlocked = true
                                 callbacks.onSilentBlockedHint()
                             }

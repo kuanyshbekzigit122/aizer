@@ -35,9 +35,12 @@ class ModelManager(private val context: Context) {
     val downloads: StateFlow<Map<String, DownloadState>> = _downloads.asStateFlow()
 
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    @Volatile
+    private var bundledReady = false
 
     init {
         refreshInstalled()
+        bundledReady = true
     }
 
     private fun uncompressedName(gzName: String): String =
@@ -58,6 +61,7 @@ class ModelManager(private val context: Context) {
      * storage (aapt2 automatically strips .gz during packaging and stores them ready to read).
      */
     suspend fun ensureBundledAssetsReady() = withContext(Dispatchers.IO) {
+        if (bundledReady) return@withContext
         val bundledFiles = listOf(
             "kk-ky.tzf",
             uncompressedName(ModelCatalog.TINYLID_FILE),
@@ -81,6 +85,7 @@ class ModelManager(private val context: Context) {
             }
         }
         refreshInstalled()
+        bundledReady = true
     }
 
     fun refreshInstalled() {

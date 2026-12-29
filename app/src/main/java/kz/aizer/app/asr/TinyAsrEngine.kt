@@ -1,6 +1,8 @@
 package kz.aizer.app.asr
 
+import android.os.SystemClock
 import android.util.Log
+import kz.aizer.app.data.AsrSpeedMode
 import org.json.JSONArray
 import java.io.File
 
@@ -35,61 +37,101 @@ data class AsrUpdate(
 
 data class LidResult(val langCode: String, val probability: Float)
 
+data class AsrPerfStats(
+    val loadMs: Long = 0L,
+    val lastPushMs: Long = 0L,
+    val avgPushMs: Float = 0f,
+    val threads: Int = 1,
+    val batchMs: Int = 160
+)
+
 /**
- * Single-threaded owner of one loaded TinyASR model (~46 MB RAM), one streaming session,
- * and the companion tinylid identifier (~4 MB). Must be invoked from a dedicated ASR thread
- * so big-core CPU affinity pinning applies consistently.
+ * Single-threaded owner of one loaded TinyASR model (~46 MB RAM) and one streaming session.
+ * The immutable tinylid identifier (~4 MB) is kept separately so language detection never blocks
+ * the critical live-transcription thread.
  */
 class TinyAsrEngine {
     private var modelHandle: Long = 0
     private var sessionHandle: Long = 0
+    @Volatile
     private var lidHandle: Long = 0
     private var bigCores: Int = 1
+    private var threadPrepared = false
 
+    private var activeSpeedMode: AsrSpeedMode = AsrSpeedMode.BALANCED
+    private var pushSamplesSum = 0L
+    private var pushCount = 0
+
+    @Volatile
     var loadedPackId: String? = null
         private set
+    @Volatile
     var activeLangCode: String? = null
         private set
     var modelLanguages: List<String> = emptyList()
         private set
 
+    @Volatile
+    var perfStats: AsrPerfStats = AsrPerfStats()
+        private set
+
     private val committedChunks = StringBuilder()
 
     val isAvailable: Boolean get() = TinyAsrNative.loaded
+    val isModelLoaded: Boolean get() = modelHandle != 0L
     val isReady: Boolean get() = modelHandle != 0L && sessionHandle != 0L
+    val isLidLoaded: Boolean get() = lidHandle != 0L
 
     fun prepareThread() {
-        if (!TinyAsrNative.loaded) return
+        if (!TinyAsrNative.loaded || threadPrepared) return
         bigCores = TinyAsrNative.nativePinBigCores().coerceIn(1, 4)
+        threadPrepared = true
+        perfStats = perfStats.copy(threads = bigCores)
     }
 
+    /** Always runs tinylid on 1 thread so it never contends with live ASR worker threads. */
     fun loadLid(lidFile: File, vadFile: File?): Boolean {
         if (!TinyAsrNative.loaded || !lidFile.exists()) return false
         if (lidHandle != 0L) return true
         val vadPath = vadFile?.takeIf { it.exists() }?.absolutePath
-        lidHandle = TinyAsrNative.nativeLidLoad(lidFile.absolutePath, vadPath, bigCores)
+        lidHandle = TinyAsrNative.nativeLidLoad(lidFile.absolutePath, vadPath, 1)
         return lidHandle != 0L
     }
 
-    fun loadPack(packId: String, asrFile: File, vadFile: File, preferredLang: String? = null): Boolean {
+    fun loadPack(
+        packId: String,
+        asrFile: File,
+        vadFile: File,
+        preferredLang: String? = null,
+        speedMode: AsrSpeedMode = AsrSpeedMode.BALANCED
+    ): Boolean {
         if (!TinyAsrNative.loaded || !asrFile.exists() || !vadFile.exists()) return false
-        // Free previous model so RAM holds only ONE recognizer (~46 MB)
+        // Fast path: reuse already-loaded model in RAM (0 ms instead of ~1s disk reload!)
+        if (modelHandle != 0L && loadedPackId == packId) {
+            return startSession(preferredLang ?: activeLangCode ?: "", speedMode)
+        }
+        val t0 = SystemClock.elapsedRealtime()
         freeModelOnly()
         val handle = TinyAsrNative.nativeLoadModel(asrFile.absolutePath, vadFile.absolutePath, bigCores)
         if (handle == 0L) return false
+        val loadMs = SystemClock.elapsedRealtime() - t0
         modelHandle = handle
         loadedPackId = packId
         modelLanguages = TinyAsrNative.nativeModelLangs(handle).toList().filter { it.isNotBlank() }
+        Log.i("aizer-perf", "Loaded $packId in ${loadMs}ms (threads=$bigCores, langs=$modelLanguages)")
+        perfStats = perfStats.copy(loadMs = loadMs, threads = bigCores)
 
         val targetLang = pickLangForModel(preferredLang, packId)
-        return startSession(targetLang)
+        return startSession(targetLang, speedMode)
     }
 
     private fun pickLangForModel(preferred: String?, packId: String): String {
         if (!preferred.isNullOrBlank()) {
             val match = modelLanguages.firstOrNull { it.equals(preferred, ignoreCase = true) }
             if (match != null) return match
-            val baseMatch = modelLanguages.firstOrNull { it.substringBefore('-').equals(preferred.substringBefore('-'), ignoreCase = true) }
+            val baseMatch = modelLanguages.firstOrNull {
+                it.substringBefore('-').equals(preferred.substringBefore('-'), ignoreCase = true)
+            }
             if (baseMatch != null) return baseMatch
         }
         return when (packId) {
@@ -99,24 +141,41 @@ class TinyAsrEngine {
         }
     }
 
-    fun startSession(langCode: String): Boolean {
+    fun startSession(langCode: String, speedMode: AsrSpeedMode = activeSpeedMode): Boolean {
         if (modelHandle == 0L) return false
         if (sessionHandle != 0L) {
             TinyAsrNative.nativeSessionFree(sessionHandle)
             sessionHandle = 0L
         }
         committedChunks.setLength(0)
+        pushSamplesSum = 0L
+        pushCount = 0
+        activeSpeedMode = speedMode
         val lang = pickLangForModel(langCode, loadedPackId ?: "")
-        val s = TinyAsrNative.nativeSessionNew(modelHandle, lang, beam = 4, lowCpu = 0)
+        val s = TinyAsrNative.nativeSessionNew(modelHandle, lang, speedMode.beam, speedMode.lowCpu)
         if (s == 0L) return false
         sessionHandle = s
         activeLangCode = lang
+        perfStats = perfStats.copy(
+            threads = bigCores,
+            batchMs = speedMode.batchFrames * 40
+        )
+        Log.i("aizer-perf", "Session started: lang=$lang mode=${speedMode.name} beam=${speedMode.beam} lowCpu=${speedMode.lowCpu}")
         return true
     }
 
     fun pushAudio(samples: FloatArray, count: Int): AsrUpdate? {
         if (sessionHandle == 0L || count <= 0) return null
+        val t0 = SystemClock.elapsedRealtime()
         val json = TinyAsrNative.nativeSessionPush(sessionHandle, samples, count)
+        val dt = SystemClock.elapsedRealtime() - t0
+        pushSamplesSum += dt
+        pushCount++
+        val avg = pushSamplesSum.toFloat() / pushCount.coerceAtLeast(1)
+        perfStats = perfStats.copy(lastPushMs = dt, avgPushMs = avg)
+        if (dt > 180L || pushCount % 25 == 0) {
+            Log.i("aizer-perf", "push(${count}smp=${count / 16}ms) took ${dt}ms (avg ${"%.1f".format(avg)}ms)")
+        }
         return parseEvents(json)
     }
 
@@ -126,9 +185,14 @@ class TinyAsrEngine {
         return parseEvents(json)
     }
 
+    /** Thread-safe against concurrent pushAudio() — TinylidModel is immutable after load. */
     fun detectLanguage(samples: FloatArray, count: Int, candidates: String): LidResult? {
-        if (lidHandle == 0L || count < 16_000) return null
-        val raw = TinyAsrNative.nativeLidDetect(lidHandle, samples, count, candidates)
+        val h = lidHandle
+        if (h == 0L || count < 16_000) return null
+        val t0 = SystemClock.elapsedRealtime()
+        val raw = TinyAsrNative.nativeLidDetect(h, samples, count, candidates)
+        val dt = SystemClock.elapsedRealtime() - t0
+        Log.i("aizer-perf", "tinylid(${count / 16}ms) took ${dt}ms -> $raw")
         if (raw.isBlank() || ':' !in raw) return null
         val code = raw.substringBefore(':')
         val prob = raw.substringAfter(':').toFloatOrNull() ?: return null
@@ -214,9 +278,10 @@ class TinyAsrEngine {
 
     fun release() {
         freeModelOnly()
-        if (lidHandle != 0L) {
-            TinyAsrNative.nativeLidFree(lidHandle)
-            lidHandle = 0L
+        val lh = lidHandle
+        lidHandle = 0L
+        if (lh != 0L) {
+            TinyAsrNative.nativeLidFree(lh)
         }
     }
 }

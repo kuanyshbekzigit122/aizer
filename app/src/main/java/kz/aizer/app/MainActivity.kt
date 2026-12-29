@@ -185,6 +185,7 @@ class MainActivity : ComponentActivity() {
         val downloads by app.modelManager.downloads.collectAsState()
         val overlayRunning by OverlayService.isRunning.collectAsState()
         val liveBands by OverlayService.liveBands.collectAsState()
+        val perfStats by OverlayService.perfStats.collectAsState()
         val updateState by app.appUpdater.state.collectAsState()
         val scope = rememberCoroutineScope()
 
@@ -290,6 +291,7 @@ class MainActivity : ComponentActivity() {
                         hasMic = hasMic,
                         hasOverlay = hasOverlay,
                         hasAccessibility = hasAccessibility,
+                        perfStats = perfStats,
                         updateState = updateState,
                         onRequestMic = { requestMicAndNotif() },
                         onRequestOverlay = { requestOverlayPermission() },

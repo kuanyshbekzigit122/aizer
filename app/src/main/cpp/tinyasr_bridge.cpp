@@ -18,11 +18,17 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "aizer-jni", __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "aizer-jni", __VA_ARGS__)
 
+/**
+ * Selects the fastest cluster for tinyasr worker threads:
+ * - On phones with >= 2 prime cores (>= 90% max capacity), pins strictly to them.
+ * - On 1+3+4 SoCs common in Android 12 (Snapdragon 888/8 Gen 1/778G, Exynos 2100),
+ *   avoids stranding execution on 1 single core by allowing the performance cluster
+ *   (>= 58% max capacity), capped at 4 threads so little cores are never mixed in.
+ */
 static int pin_to_big_cores() {
     int cap[CPU_SETSIZE];
     int n = 0;
     int max_cap = 0;
-    int big = 0;
     for (; n < CPU_SETSIZE; n++) {
         char path[64];
         snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpu_capacity", n);
@@ -32,18 +38,30 @@ static int pin_to_big_cores() {
         fclose(f);
         if (cap[n] > max_cap) max_cap = cap[n];
     }
+
+    int prime_count = 0;
+    for (int i = 0; i < n; i++) {
+        if (max_cap > 0 && cap[i] * 10 >= max_cap * 9) prime_count++;
+    }
+
+    // Use >=90% if there are 2+ prime cores; otherwise include the performance cluster (>=58%)
+    int threshold_num = (prime_count >= 2) ? 90 : 58;
     cpu_set_t set;
     CPU_ZERO(&set);
+    int selected = 0;
     for (int i = 0; i < n; i++) {
-        if (max_cap > 0 && cap[i] * 10 >= max_cap * 9) {
+        if (max_cap > 0 && cap[i] * 100 >= max_cap * threshold_num) {
             CPU_SET(i, &set);
-            big++;
+            selected++;
         }
     }
-    if (big > 0) {
+    if (selected > 0) {
         sched_setaffinity(0, sizeof(set), &set);
     }
-    return big;
+    int threads = selected > 4 ? 4 : (selected > 0 ? selected : 1);
+    LOGI("CPU cores=%d max_cap=%d prime=%d selected=%d threshold=%d%% threads=%d",
+         n, max_cap, prime_count, selected, threshold_num, threads);
+    return threads;
 }
 
 static bool read_file_bytes(const char *path, std::vector<uint8_t> &out) {
@@ -65,9 +83,7 @@ Java_kz_aizer_app_asr_TinyAsrNative_nativeVersion(JNIEnv *, jclass) {
 
 JNIEXPORT jint JNICALL
 Java_kz_aizer_app_asr_TinyAsrNative_nativePinBigCores(JNIEnv *, jclass) {
-    int big = pin_to_big_cores();
-    LOGI("Pinned ASR worker thread to %d big cores", big);
-    return static_cast<jint>(big > 0 ? big : 1);
+    return static_cast<jint>(pin_to_big_cores());
 }
 
 JNIEXPORT jlong JNICALL

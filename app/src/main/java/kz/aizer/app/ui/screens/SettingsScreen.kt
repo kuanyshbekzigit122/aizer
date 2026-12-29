@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Button
@@ -49,8 +50,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import kz.aizer.app.BuildConfig
+import kz.aizer.app.asr.AsrPerfStats
 import kz.aizer.app.data.AizerSettings
 import kz.aizer.app.data.AppThemeMode
+import kz.aizer.app.data.AsrSpeedMode
 import kz.aizer.app.ui.components.M3GroupedRow
 import kz.aizer.app.ui.components.M3GroupedSection
 import kz.aizer.app.ui.components.groupedItemShape
@@ -64,6 +67,7 @@ fun SettingsScreen(
     hasMic: Boolean,
     hasOverlay: Boolean,
     hasAccessibility: Boolean,
+    perfStats: AsrPerfStats = AsrPerfStats(),
     updateState: UpdateUiState,
     onRequestMic: () -> Unit,
     onRequestOverlay: () -> Unit,
@@ -158,9 +162,57 @@ fun SettingsScreen(
             PermissionGroupedRow(3, 4, Icons.Rounded.BatterySaver, "Батарея шектеуін алу", "Android 12 қызметті жауып тастамауы үшін", false, true, onOpenBatterySettings)
         }
 
-        // Behavior grouped section
-        M3GroupedSection(title = "Тіл және қимылдар") {
-            M3GroupedRow(shape = groupedItemShape(0, 2)) {
+        // Behavior & Performance grouped section
+        M3GroupedSection(title = "Өнімділік және тіл") {
+            M3GroupedRow(shape = groupedItemShape(0, 3)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        IconBox(Icons.Rounded.Speed, active = true)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Тану жылдамдығы", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = when (settings.speedMode) {
+                                    AsrSpeedMode.FAST -> "beam=1 · lowCpu · 240 мс (ең жылдам)"
+                                    AsrSpeedMode.BALANCED -> "тірі beam=1, соңы beam=2 · 160 мс (ұсынылады)"
+                                    AsrSpeedMode.ACCURATE -> "beam=4 · 30 с контекст (ауыр CPU)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        AsrSpeedMode.entries.forEachIndexed { idx, mode ->
+                            SegmentedButton(
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = idx,
+                                    count = AsrSpeedMode.entries.size
+                                ),
+                                selected = settings.speedMode == mode,
+                                onClick = { onUpdate { it.copy(speedMode = mode) } },
+                                label = { Text(mode.labelKk, maxLines = 1) }
+                            )
+                        }
+                    }
+                    if (perfStats.loadMs > 0L || perfStats.avgPushMs > 0f) {
+                        val avgStr = if (perfStats.avgPushMs > 0f) "%.0f".format(perfStats.avgPushMs) else "—"
+                        Text(
+                            text = "Жүктеу: ${perfStats.loadMs} мс · Өңдеу: $avgStr / ${perfStats.batchMs} мс · ${perfStats.threads} ядро",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.primary
+                        )
+                    }
+                }
+            }
+            M3GroupedRow(shape = groupedItemShape(1, 3)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -172,7 +224,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Тілді автоматты ауыстыру", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "tinylid (~4 MB) арқылы орысша видеода en-ru-uk қосады",
+                            "tinylid бөлек ағында істейді — қазақшаны баяулатпайды",
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant
                         )
@@ -183,7 +235,7 @@ fun SettingsScreen(
                     )
                 }
             }
-            M3GroupedRow(shape = groupedItemShape(1, 2)) {
+            M3GroupedRow(shape = groupedItemShape(2, 3)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
