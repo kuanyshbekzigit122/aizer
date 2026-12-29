@@ -24,6 +24,12 @@ internal object TinyAsrNative {
     external fun nativeSessionPush(sessionHandle: Long, pcm: FloatArray, count: Int): String
     external fun nativeSessionFinish(sessionHandle: Long): String
     external fun nativeSessionFree(sessionHandle: Long)
+    external fun nativeSetParaFile(modelHandle: Long, paraPath: String): Int
+    external fun nativeFileNew(modelHandle: Long, lang: String, beam: Int): Long
+    external fun nativeFilePush(fileHandle: Long, pcm: FloatArray, count: Int)
+    external fun nativeFileFinish(fileHandle: Long)
+    external fun nativeFileNext(fileHandle: Long): String?
+    external fun nativeFileFree(fileHandle: Long)
     external fun nativeLidLoad(lidPath: String, vadPath: String?, threads: Int): Long
     external fun nativeLidDetect(lidHandle: Long, pcm: FloatArray, count: Int, candidates: String): String
     external fun nativeLidFree(lidHandle: Long)
@@ -103,7 +109,8 @@ class TinyAsrEngine {
         asrFile: File,
         vadFile: File,
         preferredLang: String? = null,
-        speedMode: AsrSpeedMode = AsrSpeedMode.BALANCED
+        speedMode: AsrSpeedMode = AsrSpeedMode.BALANCED,
+        paraFile: File? = null
     ): Boolean {
         if (!TinyAsrNative.loaded || !asrFile.exists() || !vadFile.exists()) return false
         // Fast path: reuse already-loaded model in RAM (0 ms instead of ~1s disk reload!)
@@ -114,6 +121,10 @@ class TinyAsrEngine {
         freeModelOnly()
         val handle = TinyAsrNative.nativeLoadModel(asrFile.absolutePath, vadFile.absolutePath, bigCores)
         if (handle == 0L) return false
+        if (paraFile != null && paraFile.exists()) {
+            val paraOk = TinyAsrNative.nativeSetParaFile(handle, paraFile.absolutePath)
+            Log.i("aizer-perf", "tinypar loaded=$paraOk (${paraFile.name})")
+        }
         val loadMs = SystemClock.elapsedRealtime() - t0
         modelHandle = handle
         loadedPackId = packId
@@ -256,6 +267,30 @@ class TinyAsrEngine {
             sb.append(w)
         }
         return sb.toString().trim()
+    }
+
+    /** Opens a streaming low-RAM chunked file recognizer (tinyasr_file). */
+    fun openFileHandle(langCode: String, beam: Int = 2): Long {
+        if (modelHandle == 0L) return 0L
+        val lang = pickLangForModel(langCode, loadedPackId ?: "")
+        return TinyAsrNative.nativeFileNew(modelHandle, lang, beam)
+    }
+
+    fun filePush(fileHandle: Long, samples: FloatArray, count: Int) {
+        if (fileHandle != 0L && count > 0) TinyAsrNative.nativeFilePush(fileHandle, samples, count)
+    }
+
+    fun fileFinish(fileHandle: Long) {
+        if (fileHandle != 0L) TinyAsrNative.nativeFileFinish(fileHandle)
+    }
+
+    fun fileDrainNext(fileHandle: Long): String? {
+        if (fileHandle == 0L) return null
+        return TinyAsrNative.nativeFileNext(fileHandle)
+    }
+
+    fun fileFree(fileHandle: Long) {
+        if (fileHandle != 0L) TinyAsrNative.nativeFileFree(fileHandle)
     }
 
     fun clearTranscript() {

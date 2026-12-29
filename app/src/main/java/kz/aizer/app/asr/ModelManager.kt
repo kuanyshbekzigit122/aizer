@@ -56,6 +56,8 @@ class ModelManager(private val context: Context) {
 
     fun getSileroVadFile(): File = File(modelsDir, uncompressedName(ModelCatalog.SILERO_VAD_FILE))
 
+    fun getTinyParFile(): File = File(modelsDir, uncompressedName(ModelCatalog.TINYPAR_FILE))
+
     /**
      * Copies bundled kk-ky.tzf, tinylid.bin, and silero_vad.onnx from assets into internal
      * storage (aapt2 automatically strips .gz during packaging and stores them ready to read).
@@ -65,7 +67,8 @@ class ModelManager(private val context: Context) {
         val bundledFiles = listOf(
             "kk-ky.tzf",
             uncompressedName(ModelCatalog.TINYLID_FILE),
-            uncompressedName(ModelCatalog.SILERO_VAD_FILE)
+            uncompressedName(ModelCatalog.SILERO_VAD_FILE),
+            uncompressedName(ModelCatalog.TINYPAR_FILE)
         )
         for (name in bundledFiles) {
             val dst = File(modelsDir, name)

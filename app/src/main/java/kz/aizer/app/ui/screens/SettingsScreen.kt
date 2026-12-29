@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kz.aizer.app.BuildConfig
 import kz.aizer.app.asr.AsrPerfStats
@@ -58,6 +60,7 @@ import kz.aizer.app.ui.components.M3GroupedRow
 import kz.aizer.app.ui.components.M3GroupedSection
 import kz.aizer.app.ui.components.groupedItemShape
 import kz.aizer.app.ui.theme.AizerStatusColors
+import kz.aizer.app.update.UpdateCheckJobService
 import kz.aizer.app.update.UpdateUiState
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,6 +84,7 @@ fun SettingsScreen(
     contentPadding: PaddingValues
 ) {
     val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
 
     Column(
         modifier = Modifier
@@ -255,7 +259,7 @@ fun SettingsScreen(
         // In-app self-update card
         M3GroupedSection(title = "Жаңарту") {
             var urlText by remember(settings.updateSourceUrl) { mutableStateOf(settings.updateSourceUrl) }
-            M3GroupedRow(shape = groupedItemShape(0, 1)) {
+            M3GroupedRow(shape = groupedItemShape(0, 2)) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -327,6 +331,32 @@ fun SettingsScreen(
                     }
                 }
             }
+            M3GroupedRow(shape = groupedItemShape(1, 2)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    IconBox(Icons.Rounded.NotificationsActive, active = settings.dailyUpdateNotifications)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Жаңа нұсқа хабарламасы", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Күніне 1 рет GitHub Releases-ті фонда тексеру",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.dailyUpdateNotifications,
+                        onCheckedChange = { on ->
+                            onUpdate { it.copy(dailyUpdateNotifications = on) }
+                            if (on) UpdateCheckJobService.schedule(ctx) else UpdateCheckJobService.cancel(ctx)
+                        }
+                    )
+                }
+            }
         }
 
         // About grouped card
@@ -369,6 +399,7 @@ private fun PermissionGroupedRow(
     onClick: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
     M3GroupedRow(shape = groupedItemShape(index, count), onClick = onClick) {
         Row(
             modifier = Modifier
@@ -404,6 +435,7 @@ private fun PermissionGroupedRow(
 @Composable
 private fun IconBox(icon: ImageVector, active: Boolean) {
     val cs = MaterialTheme.colorScheme
+    val ctx = LocalContext.current
     Box(
         modifier = Modifier
             .size(38.dp)

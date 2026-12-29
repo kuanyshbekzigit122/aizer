@@ -5,4 +5,5 @@
     <string name="accessibility_service_description">Экран мазмұнын оқымайды. Тек TikTok немесе Instagram ашылғанын анықтап, dot-grid аудиовизуализаторын көрсетеді.</string>
     <string name="notif_channel_name">aizer оверлей қызметі</string>
     <string name="notif_channel_desc">Оффлайн дауысты тану және қалқымалы субтитр жұмысы</string>
+    <string name="widget_desc">1 басумен aizer оффлайн субтитр көпіршігін қосу</string>
 </resources>

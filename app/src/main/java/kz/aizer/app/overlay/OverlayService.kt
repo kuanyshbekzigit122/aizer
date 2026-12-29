@@ -54,8 +54,12 @@ import kz.aizer.app.audio.CaptureCallbacks
 import kz.aizer.app.data.AizerSettings
 import kz.aizer.app.data.AsrSpeedMode
 import kz.aizer.app.data.AudioSourceMode
+import kz.aizer.app.data.TranscriptItem
+import kz.aizer.app.data.TranscriptSource
 import kz.aizer.app.data.VisualizerPosition
 import kz.aizer.app.watcher.AppWatcherAccessibilityService
+import kz.aizer.app.widget.AizerWidgetProvider
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -130,6 +134,8 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
     @Volatile private var bannerPackId: String? = null
     @Volatile private var lastSpeechMs = 0L
     @Volatile private var lastRenderedSignature = ""
+    private var sessionStartMs = 0L
+    private var lastSavedTranscript = ""
 
     // Frame-aligned batch accumulator (640 samples = 40 ms tinyasr::FR)
     private val batchLock = Any()
@@ -168,6 +174,7 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
         initOverlayViews()
         observeFlows()
         _isRunning.value = true
+        AizerWidgetProvider.refreshAll(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -528,7 +535,8 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
         captionPanel.applyAppearance(
             opacity = settings.overlayOpacity,
             fontSp = settings.captionFontSp,
-            edgeMode = showGrid
+            edgeMode = showGrid,
+            cleanVideo = settings.cleanVideoMode
         )
 
         if (captionAdded) {
@@ -577,6 +585,11 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
         expanded = true
         paused = false
         needLidCheck = true
+        finalText = ""
+        partialText = ""
+        lastSavedTranscript = ""
+        lastRenderedSignature = ""
+        sessionStartMs = SystemClock.elapsedRealtime()
         lastSpeechMs = SystemClock.uptimeMillis()
         if (!captionAdded) {
             runCatching {
@@ -585,12 +598,16 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
             }
         }
         applyOverlayAppearance()
+        if (shouldShowDotGridNow() && settings.cleanVideoMode) {
+            captionPanel.revealMicroBarTemporarily(3000L)
+        }
         refreshPanelText()
         startCapturePipeline()
         startAutoCollapseWatchdog()
     }
 
     private fun collapseToBubble() {
+        saveCurrentTranscriptIfNeeded()
         expanded = false
         paused = false
         autoCollapseJob?.cancel()
@@ -601,6 +618,31 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
             captionAdded = false
         }
         updateBubbleState()
+    }
+
+    private fun saveCurrentTranscriptIfNeeded() {
+        val text = listOf(finalText, partialText).filter { it.isNotBlank() }.joinToString(" ").trim()
+        if (text.length < 3 || text == lastSavedTranscript) return
+        lastSavedTranscript = text
+        val durSec = if (sessionStartMs > 0L) {
+            ((SystemClock.elapsedRealtime() - sessionStartMs) / 1000L).toInt().coerceAtLeast(1)
+        } else 0
+        val lang = (asrEngine.activeLangCode ?: ModelCatalog.findById(settings.activePackId)?.shortBadge ?: "KK")
+            .uppercase()
+        val src = if (activeSource == AudioSourceMode.INTERNAL) TranscriptSource.VIDEO else TranscriptSource.MIC
+        val title = text.split(Regex("\\s+")).take(5).joinToString(" ").take(36).ifBlank { "Тікелей жазба" }
+        AizerApp.instance.historyStore.add(
+            TranscriptItem(
+                id = UUID.randomUUID().toString(),
+                title = title,
+                text = text,
+                srtContent = null,
+                langCode = lang,
+                source = src,
+                createdAtMs = System.currentTimeMillis(),
+                durationSec = durSec
+            )
+        )
     }
 
     private fun startAutoCollapseWatchdog() {
@@ -893,6 +935,11 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
 
     override fun onSwitchSource(source: AudioSourceMode) {
         if (source == activeSource && (source == AudioSourceMode.MIC || mediaProjection != null)) return
+        saveCurrentTranscriptIfNeeded()
+        finalText = ""
+        partialText = ""
+        lastSavedTranscript = ""
+        sessionStartMs = SystemClock.elapsedRealtime()
         activeSource = source
         bannerText = null
         bannerPackId = null
@@ -989,7 +1036,9 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
     override fun onDragEnd() = Unit
 
     override fun onDestroy() {
+        saveCurrentTranscriptIfNeeded()
         _isRunning.value = false
+        AizerWidgetProvider.refreshAll(this)
         prewarmJob?.cancel()
         stopCapturePipeline()
         autoCollapseJob?.cancel()

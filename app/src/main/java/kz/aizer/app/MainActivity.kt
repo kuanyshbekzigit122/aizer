@@ -23,10 +23,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.MaterialTheme
@@ -44,11 +46,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kz.aizer.app.data.AizerSettings
 import kz.aizer.app.overlay.OverlayService
 import kz.aizer.app.ui.components.M3NavigationBar
 import kz.aizer.app.ui.components.NavTabItem
+import kz.aizer.app.ui.screens.HistoryScreen
 import kz.aizer.app.ui.screens.HomeScreen
 import kz.aizer.app.ui.screens.LanguagesScreen
 import kz.aizer.app.ui.screens.SettingsScreen
@@ -63,6 +67,8 @@ class MainActivity : ComponentActivity() {
 
     private var permissionRefreshTick by mutableIntStateOf(0)
     private var openLangPackId by mutableStateOf<String?>(null)
+    private var pendingShareUri by mutableStateOf<Uri?>(null)
+    private var openUpdatesFlag by mutableStateOf(false)
 
     private val micLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -115,9 +121,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        val packId = intent?.getStringExtra(EXTRA_OPEN_LANGUAGE_PACK)
+        if (intent == null) return
+        val packId = intent.getStringExtra(EXTRA_OPEN_LANGUAGE_PACK)
         if (!packId.isNullOrBlank()) {
             openLangPackId = packId
+        }
+        if (intent.getBooleanExtra(EXTRA_OPEN_UPDATES, false)) {
+            openUpdatesFlag = true
+        }
+        if (intent.action == Intent.ACTION_SEND) {
+            val sharedUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (sharedUri != null) {
+                pendingShareUri = sharedUri
+            }
         }
     }
 
@@ -187,6 +208,8 @@ class MainActivity : ComponentActivity() {
         val liveBands by OverlayService.liveBands.collectAsState()
         val perfStats by OverlayService.perfStats.collectAsState()
         val updateState by app.appUpdater.state.collectAsState()
+        val historyItems by app.historyStore.items.collectAsState()
+        val fileJobState by app.fileTranscriber.state.collectAsState()
         val scope = rememberCoroutineScope()
 
         LaunchedEffect(settings.updateSourceUrl) {
@@ -195,8 +218,38 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        var selectedTab by remember(openLangPackId) {
-            mutableIntStateOf(if (openLangPackId != null) 1 else 0)
+        var selectedTab by remember {
+            mutableIntStateOf(
+                when {
+                    pendingShareUri != null -> 1
+                    openLangPackId != null -> 2
+                    openUpdatesFlag -> 4
+                    else -> 0
+                }
+            )
+        }
+
+        LaunchedEffect(openLangPackId) {
+            if (openLangPackId != null) selectedTab = 2
+        }
+
+        LaunchedEffect(openUpdatesFlag) {
+            if (openUpdatesFlag) {
+                selectedTab = 4
+                openUpdatesFlag = false
+            }
+        }
+
+        LaunchedEffect(pendingShareUri) {
+            val uri = pendingShareUri ?: return@LaunchedEffect
+            pendingShareUri = null
+            selectedTab = 1
+            val currentSettings = app.preferencesStore.settingsFlow.first()
+            app.fileTranscriber.transcribeUri(
+                uri = uri,
+                preferredPackId = currentSettings.pinnedPackId ?: currentSettings.activePackId,
+                autoDetectLang = currentSettings.autoLanguageSwitch && currentSettings.pinnedPackId == null
+            )
         }
 
         @Suppress("UNUSED_EXPRESSION")
@@ -209,6 +262,7 @@ class MainActivity : ComponentActivity() {
         val tabs = remember {
             listOf(
                 NavTabItem("home", "Басты", Icons.Outlined.GridView, Icons.Rounded.GridView),
+                NavTabItem("history", "Тарих", Icons.Outlined.History, Icons.Rounded.History),
                 NavTabItem("langs", "Тілдер", Icons.Outlined.Public, Icons.Rounded.Public),
                 NavTabItem("visual", "Визуал", Icons.Outlined.GraphicEq, Icons.Rounded.GraphicEq),
                 NavTabItem("settings", "Баптау", Icons.Outlined.Tune, Icons.Rounded.Tune)
@@ -248,17 +302,39 @@ class MainActivity : ComponentActivity() {
                         totalPermissions = 3,
                         liveBands = liveBands,
                         updateAvailableVersion = (updateState as? UpdateUiState.Available)?.info?.versionName,
+                        historyCount = historyItems.size,
                         onToggleOverlay = { toggleOverlayService() },
-                        onOpenPermissions = { selectedTab = 3 },
-                        onOpenLanguages = { selectedTab = 1 },
-                        onOpenVisual = { selectedTab = 2 },
-                        onOpenUpdate = { selectedTab = 3 },
+                        onOpenPermissions = { selectedTab = 4 },
+                        onOpenHistory = { selectedTab = 1 },
+                        onOpenLanguages = { selectedTab = 2 },
+                        onOpenVisual = { selectedTab = 3 },
+                        onOpenUpdate = { selectedTab = 4 },
                         onToggleSource = { mode ->
                             scope.launch { app.preferencesStore.update { it.copy(defaultAudioSource = mode) } }
                         },
                         contentPadding = contentPadding
                     )
-                    1 -> LanguagesScreen(
+                    1 -> HistoryScreen(
+                        items = historyItems,
+                        fileJobState = fileJobState,
+                        onPickFile = { uri ->
+                            scope.launch {
+                                val currentSettings = app.preferencesStore.settingsFlow.first()
+                                app.fileTranscriber.transcribeUri(
+                                    uri = uri,
+                                    preferredPackId = currentSettings.pinnedPackId ?: currentSettings.activePackId,
+                                    autoDetectLang = currentSettings.autoLanguageSwitch && currentSettings.pinnedPackId == null
+                                )
+                            }
+                        },
+                        onDismissFileState = { app.fileTranscriber.dismissState() },
+                        onShareText = { item -> app.historyStore.shareText(item) },
+                        onShareFile = { item, asSrt -> app.historyStore.shareExportFile(item, asSrt) },
+                        onDeleteItem = { id -> app.historyStore.delete(id) },
+                        onClearAll = { app.historyStore.clearAll() },
+                        contentPadding = contentPadding
+                    )
+                    2 -> LanguagesScreen(
                         installedIds = installedIds,
                         activePackId = settings.activePackId,
                         downloads = downloads,
@@ -281,7 +357,7 @@ class MainActivity : ComponentActivity() {
                         },
                         contentPadding = contentPadding
                     )
-                    2 -> VisualStudioScreen(
+                    3 -> VisualStudioScreen(
                         settings = settings,
                         onUpdate = { fn -> scope.launch { app.preferencesStore.update(fn) } },
                         contentPadding = contentPadding
@@ -328,5 +404,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_LANGUAGE_PACK = "open_language_pack"
+        const val EXTRA_OPEN_UPDATES = "open_updates"
     }
 }

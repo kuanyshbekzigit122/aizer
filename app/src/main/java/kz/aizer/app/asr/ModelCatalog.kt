@@ -30,6 +30,7 @@ data class LanguagePack(
 object ModelCatalog {
     const val TINYLID_FILE = "tinylid.bin.gz"
     const val SILERO_VAD_FILE = "silero_vad.onnx.gz"
+    const val TINYPAR_FILE = "tinypar.tpar.gz"
     const val DEFAULT_PACK_ID = "kk-ky"
 
     val packs: List<LanguagePack> = listOf(

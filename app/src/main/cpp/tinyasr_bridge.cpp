@@ -178,6 +178,71 @@ Java_kz_aizer_app_asr_TinyAsrNative_nativeSessionFree(JNIEnv *, jclass, jlong se
     }
 }
 
+JNIEXPORT jint JNICALL
+Java_kz_aizer_app_asr_TinyAsrNative_nativeSetParaFile(
+        JNIEnv *env, jclass, jlong modelHandle, jstring paraPathJ) {
+    if (modelHandle == 0 || !paraPathJ) return 0;
+    auto *m = reinterpret_cast<tinyasr_models *>(modelHandle);
+    const char *paraPath = env->GetStringUTFChars(paraPathJ, nullptr);
+    char err[512];
+    err[0] = '\0';
+    int ok = tinyasr_set_para_file(m, paraPath, err, sizeof(err));
+    env->ReleaseStringUTFChars(paraPathJ, paraPath);
+    if (!ok) {
+        LOGE("tinyasr_set_para_file failed: %s", err);
+    }
+    return static_cast<jint>(ok);
+}
+
+JNIEXPORT jlong JNICALL
+Java_kz_aizer_app_asr_TinyAsrNative_nativeFileNew(
+        JNIEnv *env, jclass, jlong modelHandle, jstring langJ, jint beam) {
+    if (modelHandle == 0 || !langJ) return 0;
+    auto *m = reinterpret_cast<tinyasr_models *>(modelHandle);
+    const char *lang = env->GetStringUTFChars(langJ, nullptr);
+    char err[512];
+    err[0] = '\0';
+    tinyasr_file *f = tinyasr_file_new(m, lang, static_cast<uint32_t>(beam), err, sizeof(err));
+    env->ReleaseStringUTFChars(langJ, lang);
+    if (!f) {
+        LOGE("tinyasr_file_new failed: %s", err);
+    }
+    return reinterpret_cast<jlong>(f);
+}
+
+JNIEXPORT void JNICALL
+Java_kz_aizer_app_asr_TinyAsrNative_nativeFilePush(
+        JNIEnv *env, jclass, jlong fileHandle, jfloatArray pcmJ, jint count) {
+    if (fileHandle == 0 || !pcmJ || count <= 0) return;
+    auto *f = reinterpret_cast<tinyasr_file *>(fileHandle);
+    jfloat *pcm = env->GetFloatArrayElements(pcmJ, nullptr);
+    if (!pcm) return;
+    tinyasr_file_push(f, pcm, static_cast<size_t>(count));
+    env->ReleaseFloatArrayElements(pcmJ, pcm, JNI_ABORT);
+}
+
+JNIEXPORT void JNICALL
+Java_kz_aizer_app_asr_TinyAsrNative_nativeFileFinish(JNIEnv *, jclass, jlong fileHandle) {
+    if (fileHandle != 0) {
+        tinyasr_file_finish(reinterpret_cast<tinyasr_file *>(fileHandle));
+    }
+}
+
+JNIEXPORT jstring JNICALL
+Java_kz_aizer_app_asr_TinyAsrNative_nativeFileNext(JNIEnv *env, jclass, jlong fileHandle) {
+    if (fileHandle == 0) return nullptr;
+    auto *f = reinterpret_cast<tinyasr_file *>(fileHandle);
+    const char *json = tinyasr_file_next(f);
+    return json ? env->NewStringUTF(json) : nullptr;
+}
+
+JNIEXPORT void JNICALL
+Java_kz_aizer_app_asr_TinyAsrNative_nativeFileFree(JNIEnv *, jclass, jlong fileHandle) {
+    if (fileHandle != 0) {
+        tinyasr_file_free(reinterpret_cast<tinyasr_file *>(fileHandle));
+    }
+}
+
 JNIEXPORT jlong JNICALL
 Java_kz_aizer_app_asr_TinyAsrNative_nativeLidLoad(
         JNIEnv *env, jclass, jstring lidPathJ, jstring vadPathJ, jint threads) {

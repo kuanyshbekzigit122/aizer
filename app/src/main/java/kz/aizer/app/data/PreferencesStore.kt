@@ -71,6 +71,8 @@ data class AizerSettings(
     val captionFontSp: Float = 17f,
     val overlayOpacity: Float = 0.88f,
     val autoCollapseSeconds: Float = 10f,
+    val cleanVideoMode: Boolean = true,
+    val dailyUpdateNotifications: Boolean = true,
     val updateSourceUrl: String = DEFAULT_UPDATE_SOURCE
 ) {
     companion object {
@@ -102,6 +104,8 @@ class PreferencesStore(private val context: Context) {
         val FONT_SP = floatPreferencesKey("font_sp")
         val OVERLAY_OPACITY = floatPreferencesKey("overlay_opacity")
         val AUTO_COLLAPSE = floatPreferencesKey("auto_collapse")
+        val CLEAN_VIDEO_MODE = booleanPreferencesKey("clean_video_mode")
+        val DAILY_UPDATE_NOTIFS = booleanPreferencesKey("daily_update_notifs")
         val UPDATE_SOURCE_URL = stringPreferencesKey("update_source_url")
     }
 
@@ -132,6 +136,8 @@ class PreferencesStore(private val context: Context) {
         captionFontSp = p[Keys.FONT_SP] ?: 17f,
         overlayOpacity = p[Keys.OVERLAY_OPACITY] ?: 0.88f,
         autoCollapseSeconds = p[Keys.AUTO_COLLAPSE] ?: 10f,
+        cleanVideoMode = p[Keys.CLEAN_VIDEO_MODE] ?: true,
+        dailyUpdateNotifications = p[Keys.DAILY_UPDATE_NOTIFS] ?: true,
         updateSourceUrl = p[Keys.UPDATE_SOURCE_URL]?.takeIf { it.isNotBlank() } ?: AizerSettings.DEFAULT_UPDATE_SOURCE
     )
 
@@ -160,6 +166,8 @@ class PreferencesStore(private val context: Context) {
             p[Keys.FONT_SP] = next.captionFontSp
             p[Keys.OVERLAY_OPACITY] = next.overlayOpacity
             p[Keys.AUTO_COLLAPSE] = next.autoCollapseSeconds
+            p[Keys.CLEAN_VIDEO_MODE] = next.cleanVideoMode
+            p[Keys.DAILY_UPDATE_NOTIFS] = next.dailyUpdateNotifications
             p[Keys.UPDATE_SOURCE_URL] = next.updateSourceUrl
         }
     }

@@ -101,6 +101,39 @@ class OverlayCaptionPanel(
     private var currentOpacity: Float = 0.88f
     private var suggestedPackId: String? = null
     private var edgeMinimalMode: Boolean = false
+    private var cleanVideoMode: Boolean = true
+    private var isPaused: Boolean = false
+    private var hasBanner: Boolean = false
+
+    private val autoHideMicroBarRunnable = Runnable {
+        if (edgeMinimalMode && cleanVideoMode && !isPaused && !hasBanner && microBar.visibility == VISIBLE) {
+            microBar.animate()
+                .alpha(0f)
+                .setDuration(200L)
+                .withEndAction {
+                    if (edgeMinimalMode && cleanVideoMode && !isPaused && !hasBanner) {
+                        microBar.visibility = GONE
+                        microBar.alpha = 1f
+                    }
+                }
+                .start()
+        }
+    }
+
+    private fun scheduleMicroBarAutoHide(delayMs: Long) {
+        removeCallbacks(autoHideMicroBarRunnable)
+        if (edgeMinimalMode && cleanVideoMode && !isPaused && !hasBanner) {
+            postDelayed(autoHideMicroBarRunnable, delayMs)
+        }
+    }
+
+    fun revealMicroBarTemporarily(hideAfterMs: Long = 4000L) {
+        removeCallbacks(autoHideMicroBarRunnable)
+        microBar.animate().cancel()
+        microBar.alpha = 1f
+        microBar.visibility = VISIBLE
+        scheduleMicroBarAutoHide(hideAfterMs)
+    }
 
     init {
         orientation = VERTICAL
@@ -172,17 +205,27 @@ class OverlayCaptionPanel(
         hintBanner.setOnClickListener {
             suggestedPackId?.let { callbacks.onSuggestDownload(it) }
         }
+        val revealTapListener = OnClickListener {
+            if (edgeMinimalMode && cleanVideoMode) {
+                revealMicroBarTemporarily(4000L)
+            }
+        }
+        captionPill.setOnClickListener(revealTapListener)
+        captionText.setOnClickListener(revealTapListener)
 
-        applyAppearance(currentOpacity, 17f, edgeMode = false)
+        applyAppearance(currentOpacity, 17f, edgeMode = false, cleanVideo = true)
     }
 
     fun applyAppearance(
         opacity: Float,
         fontSp: Float,
-        edgeMode: Boolean
+        edgeMode: Boolean,
+        cleanVideo: Boolean
     ) {
+        val modeChanged = (edgeMinimalMode != edgeMode) || (cleanVideoMode != cleanVideo)
         currentOpacity = opacity.coerceIn(0.65f, 0.96f)
         edgeMinimalMode = edgeMode
+        cleanVideoMode = cleanVideo
         captionText.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSp.coerceIn(13f, 28f))
         captionText.gravity = if (edgeMode) Gravity.CENTER else Gravity.START
 
@@ -210,6 +253,21 @@ class OverlayCaptionPanel(
             setColor(Color.argb(175, 14, 16, 24))
             setStroke(dp(1), Color.argb(46, 255, 255, 255))
         }
+
+        if (!edgeMode || !cleanVideo) {
+            removeCallbacks(autoHideMicroBarRunnable)
+            microBar.animate().cancel()
+            microBar.alpha = 1f
+            microBar.visibility = VISIBLE
+        } else if (modeChanged) {
+            revealMicroBarTemporarily(3000L)
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(autoHideMicroBarRunnable)
+        microBar.animate().cancel()
+        super.onDetachedFromWindow()
     }
 
     fun updateState(
@@ -222,9 +280,20 @@ class OverlayCaptionPanel(
         downloadPackId: String? = null
     ) {
         currentSource = source
+        isPaused = paused
+        hasBanner = !bannerText.isNullOrBlank()
         styleSourceChips()
         btnLang.text = langBadge
         btnPause.text = if (paused) "▶" else "❚❚"
+
+        if (isPaused || hasBanner) {
+            removeCallbacks(autoHideMicroBarRunnable)
+            microBar.animate().cancel()
+            microBar.alpha = 1f
+            microBar.visibility = VISIBLE
+        } else if (edgeMinimalMode && cleanVideoMode && microBar.visibility == VISIBLE) {
+            scheduleMicroBarAutoHide(3000L)
+        }
 
         if (!bannerText.isNullOrBlank()) {
             hintBanner.text = bannerText

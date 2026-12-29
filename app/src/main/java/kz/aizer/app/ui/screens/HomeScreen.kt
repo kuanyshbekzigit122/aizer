@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowOutward
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
@@ -73,8 +75,10 @@ fun HomeScreen(
     totalPermissions: Int,
     liveBands: FloatArray,
     updateAvailableVersion: String? = null,
+    historyCount: Int = 0,
     onToggleOverlay: () -> Unit,
     onOpenPermissions: () -> Unit,
+    onOpenHistory: () -> Unit = {},
     onOpenLanguages: () -> Unit,
     onOpenVisual: () -> Unit,
     onOpenUpdate: () -> Unit = {},
@@ -423,6 +427,53 @@ fun HomeScreen(
                     color = cs.primary,
                     trackColor = cs.surface.copy(alpha = 0.55f),
                     strokeCap = StrokeCap.Round
+                )
+            }
+        }
+
+        // Quick File Transcribe / History shortcut card
+        Card(
+            onClick = onOpenHistory,
+            shape = RoundedCornerShape(AizerCorners.GroupedOuter),
+            colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(cs.tertiaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AudioFile,
+                        contentDescription = null,
+                        tint = cs.onTertiaryContainer,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Файлды субтитрлау және тарих", style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+                    Text(
+                        text = if (historyCount > 0) "Сақталған: $historyCount жазба · .txt / .srt экспорт"
+                        else "Telegram дауыстық / видео → .txt, .srt",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = "Ашу",
+                    tint = cs.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

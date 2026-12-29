@@ -379,6 +379,25 @@ fun VisualStudioScreen(
                         )
                     }
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("«Таза видео» режимі", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "TikTok / IG-де басқару жолағын 3 с соң жасырып, субтитрді басқанда ашады",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.cleanVideoMode,
+                        onCheckedChange = { on -> onUpdate { it.copy(cleanVideoMode = on) } }
+                    )
+                }
             }
         }
 
