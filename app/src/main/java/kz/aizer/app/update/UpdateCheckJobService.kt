@@ -126,20 +126,24 @@ class UpdateCheckJobService : JobService() {
         private const val PERIOD_MS = 24L * 60L * 60L * 1000L
 
         fun schedule(context: Context) {
-            val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
-            val exists = js.allPendingJobs.any { it.id == JOB_ID }
-            if (exists) return
-            val info = JobInfo.Builder(JOB_ID, ComponentName(context, UpdateCheckJobService::class.java))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPeriodic(PERIOD_MS)
-                .setPersisted(false)
-                .build()
-            js.schedule(info)
+            runCatching {
+                val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
+                val exists = js.allPendingJobs.any { it.id == JOB_ID }
+                if (exists) return
+                val info = JobInfo.Builder(JOB_ID, ComponentName(context, UpdateCheckJobService::class.java))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPeriodic(PERIOD_MS)
+                    .setPersisted(false)
+                    .build()
+                js.schedule(info)
+            }
         }
 
         fun cancel(context: Context) {
-            val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
-            js.cancel(JOB_ID)
+            runCatching {
+                val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
+                js.cancel(JOB_ID)
+            }
         }
     }
 }

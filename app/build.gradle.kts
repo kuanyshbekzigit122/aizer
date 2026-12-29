@@ -14,11 +14,20 @@ android {
         applicationId = "kz.aizer.app"
         minSdk = 29
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.4.0"
+        versionCode = 8
+        versionName = "0.4.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    val isLiteUpdate = project.findProperty("liteUpdate") == "true"
+    if (isLiteUpdate) {
+        sourceSets {
+            getByName("main") {
+                assets.setSrcDirs(emptyList<String>())
+            }
         }
     }
 

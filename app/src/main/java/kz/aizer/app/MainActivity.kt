@@ -18,8 +18,20 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.GridView
@@ -31,8 +43,14 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -44,11 +62,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kz.aizer.app.data.AizerSettings
+import kz.aizer.app.debug.CrashReporter
 import kz.aizer.app.overlay.OverlayService
 import kz.aizer.app.ui.components.M3NavigationBar
 import kz.aizer.app.ui.components.NavTabItem
@@ -78,26 +101,29 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        handleIncomingIntent(intent)
+        runCatching { enableEdgeToEdge() }
+        runCatching { handleIncomingIntent(intent) }
 
         setContent {
             val settings by AizerApp.instance.preferencesStore.settingsFlow.collectAsState(initial = AizerSettings())
             val darkTheme = isAizerDarkTheme(settings.themeMode)
+            var lastCrash by remember { mutableStateOf(CrashReporter.readLastCrash(this)) }
 
             DisposableEffect(darkTheme) {
-                enableEdgeToEdge(
-                    statusBarStyle = if (darkTheme) {
-                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-                    },
-                    navigationBarStyle = if (darkTheme) {
-                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-                    }
-                )
+                runCatching {
+                    enableEdgeToEdge(
+                        statusBarStyle = if (darkTheme) {
+                            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                        },
+                        navigationBarStyle = if (darkTheme) {
+                            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                        }
+                    )
+                }
                 onDispose {}
             }
 
@@ -105,7 +131,19 @@ class MainActivity : ComponentActivity() {
                 themeMode = settings.themeMode,
                 dynamicColor = settings.dynamicColor
             ) {
-                AizerRoot(settings)
+                val crashText = lastCrash
+                if (crashText != null) {
+                    CrashRecoveryScreen(
+                        crashText = crashText,
+                        onShare = { CrashReporter.shareCrash(this, crashText) },
+                        onDismiss = {
+                            CrashReporter.clear(this)
+                            lastCrash = null
+                        }
+                    )
+                } else {
+                    AizerRoot(settings)
+                }
             }
         }
     }
@@ -381,7 +419,12 @@ class MainActivity : ComponentActivity() {
                         },
                         onDownloadUpdate = {
                             val avail = (updateState as? UpdateUiState.Available)?.info ?: return@SettingsScreen
-                            scope.launch { app.appUpdater.downloadAndInstall(avail) }
+                            scope.launch {
+                                app.appUpdater.downloadAndInstall(
+                                    info = avail,
+                                    preferLite = app.modelManager.hasAllBundledModelsOnDisk()
+                                )
+                            }
                         },
                         onOpenInstallPermission = {
                             val pending = (updateState as? UpdateUiState.NeedsInstallPermission)?.info
@@ -398,6 +441,71 @@ class MainActivity : ComponentActivity() {
                         contentPadding = contentPadding
                     )
                 }
+            }
+        }
+    }
+
+    @Composable
+    private fun CrashRecoveryScreen(
+        crashText: String,
+        onShare: () -> Unit,
+        onDismiss: () -> Unit
+    ) {
+        val cs = MaterialTheme.colorScheme
+        val clipboard = LocalClipboardManager.current
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = cs.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("aizer қате туралы есеп", style = MaterialTheme.typography.headlineSmall, color = cs.error)
+                Text(
+                    "Соңғы іске қосуда қате шықты. Осы мәтінді көшіріп немесе жіберіп қойсаңыз, нақты себебін бірден түзетемін.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant
+                )
+                Card(
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerHighest),
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) {
+                    SelectionContainer {
+                        Text(
+                            text = crashText,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            color = cs.onSurface,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(12.dp)
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = { clipboard.setText(AnnotatedString(crashText)) },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Көшіру") }
+                    FilledTonalButton(
+                        onClick = onShare,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Жіберу") }
+                }
+                Button(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                ) { Text("Қайта ашу") }
             }
         }
     }

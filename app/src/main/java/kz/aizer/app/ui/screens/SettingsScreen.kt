@@ -305,9 +305,14 @@ fun SettingsScreen(
                                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                                 strokeCap = StrokeCap.Round
                             )
-                            val mbDone = updateState.downloadedBytes / 1_048_576
-                            val mbTotal = (updateState.totalBytes / 1_048_576).coerceAtLeast(1)
-                            Text("Жүктелуде: ${(updateState.progress * 100).toInt()}% ($mbDone / $mbTotal MB)", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                            val mbDone = "%.1f".format(updateState.downloadedBytes / 1_048_576f)
+                            val mbTotal = if (updateState.totalBytes > 0L) "%.1f".format(updateState.totalBytes / 1_048_576f) else "?"
+                            val speedLabel = when {
+                                updateState.speedBytesPerSec >= 1_048_576L -> " · %.1f MB/с".format(updateState.speedBytesPerSec / 1_048_576f)
+                                updateState.speedBytesPerSec >= 1024L -> " · ${updateState.speedBytesPerSec / 1024L} KB/с"
+                                else -> ""
+                            }
+                            Text("Жүктелуде: ${(updateState.progress * 100).toInt()}% ($mbDone / $mbTotal MB)$speedLabel", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
                         }
                         is UpdateUiState.NeedsInstallPermission -> Text("Бір рет «Осы көзден орнатуға рұқсат» беріп, қайта басыңыз.", style = MaterialTheme.typography.bodySmall, color = AizerStatusColors.WarningAmber)
                         is UpdateUiState.ReadyToInstall -> Text("APK дайын — орнату терезесін растаңыз.", style = MaterialTheme.typography.labelMedium, color = AizerStatusColors.ActiveMint)

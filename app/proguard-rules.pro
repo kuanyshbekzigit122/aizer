@@ -10,6 +10,9 @@
 -keep class kz.aizer.app.overlay.OverlayService { *; }
 -keep class kz.aizer.app.overlay.MediaProjectionConsentActivity { *; }
 -keep class kz.aizer.app.watcher.AppWatcherAccessibilityService { *; }
+-keep class kz.aizer.app.update.UpdateCheckJobService { *; }
+-keep class kz.aizer.app.widget.AizerWidgetProvider { *; }
+-keep class kz.aizer.app.debug.CrashReporter { *; }
 
 # Keep DataStore / Kotlin reflection warnings quiet
 -dontwarn java.lang.instrument.**

@@ -30,37 +30,40 @@ object DynamicOverlayPalette {
             Configuration.UI_MODE_NIGHT_YES
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val a1 = ContextCompat.getColor(context, android.R.color.system_accent1_400)
-            val a1Bright = ContextCompat.getColor(context, android.R.color.system_accent1_200)
-            val a2 = ContextCompat.getColor(context, android.R.color.system_accent2_300)
-            val a3 = ContextCompat.getColor(context, android.R.color.system_accent3_300)
-            val a3Bright = ContextCompat.getColor(context, android.R.color.system_accent3_200)
-            val surf = if (isDark) {
-                ContextCompat.getColor(context, android.R.color.system_neutral1_800)
-            } else {
-                ContextCompat.getColor(context, android.R.color.system_neutral1_50)
-            }
-            val onSurf = if (isDark) {
-                ContextCompat.getColor(context, android.R.color.system_neutral1_100)
-            } else {
-                ContextCompat.getColor(context, android.R.color.system_neutral1_900)
-            }
-            val idleRing = if (isDark) {
-                ContextCompat.getColor(context, android.R.color.system_neutral2_500)
-            } else {
-                ContextCompat.getColor(context, android.R.color.system_neutral2_400)
-            }
-            return Colors(
-                primary = a1,
-                primarySoft = a1Bright,
-                secondary = a2,
-                tertiary = a3,
-                surfaceBubble = Color.argb(242, Color.red(surf), Color.green(surf), Color.blue(surf)),
-                surfaceRingIdle = idleRing,
-                dotMark = onSurf,
-                trailStops = intArrayOf(a1Bright, a2, a3Bright, a3),
-                dotStops = intArrayOf(a1Bright, a1, a2, a3, a3Bright)
-            )
+            val dynamic = runCatching {
+                val a1 = ContextCompat.getColor(context, android.R.color.system_accent1_400)
+                val a1Bright = ContextCompat.getColor(context, android.R.color.system_accent1_200)
+                val a2 = ContextCompat.getColor(context, android.R.color.system_accent2_300)
+                val a3 = ContextCompat.getColor(context, android.R.color.system_accent3_300)
+                val a3Bright = ContextCompat.getColor(context, android.R.color.system_accent3_200)
+                val surf = if (isDark) {
+                    ContextCompat.getColor(context, android.R.color.system_neutral1_800)
+                } else {
+                    ContextCompat.getColor(context, android.R.color.system_neutral1_50)
+                }
+                val onSurf = if (isDark) {
+                    ContextCompat.getColor(context, android.R.color.system_neutral1_100)
+                } else {
+                    ContextCompat.getColor(context, android.R.color.system_neutral1_900)
+                }
+                val idleRing = if (isDark) {
+                    ContextCompat.getColor(context, android.R.color.system_neutral2_500)
+                } else {
+                    ContextCompat.getColor(context, android.R.color.system_neutral2_400)
+                }
+                Colors(
+                    primary = a1,
+                    primarySoft = a1Bright,
+                    secondary = a2,
+                    tertiary = a3,
+                    surfaceBubble = Color.argb(242, Color.red(surf), Color.green(surf), Color.blue(surf)),
+                    surfaceRingIdle = idleRing,
+                    dotMark = onSurf,
+                    trailStops = intArrayOf(a1Bright, a2, a3Bright, a3),
+                    dotStops = intArrayOf(a1Bright, a1, a2, a3, a3Bright)
+                )
+            }.getOrNull()
+            if (dynamic != null) return dynamic
         }
 
         // Android 10–11 fallback palette

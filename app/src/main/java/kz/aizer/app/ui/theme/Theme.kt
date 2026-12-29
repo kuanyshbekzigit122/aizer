@@ -194,7 +194,11 @@ fun AizerTheme(
     val context = LocalContext.current
     val colorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            runCatching {
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            }.getOrElse {
+                if (darkTheme) FallbackDarkColors else FallbackLightColors
+            }
         }
         darkTheme -> FallbackDarkColors
         else -> FallbackLightColors
