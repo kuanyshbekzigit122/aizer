@@ -14,8 +14,8 @@ android {
         applicationId = "kz.aizer.app"
         minSdk = 29
         targetSdk = 34
-        versionCode = 8
-        versionName = "0.4.1"
+        versionCode = 9
+        versionName = "0.4.2"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
