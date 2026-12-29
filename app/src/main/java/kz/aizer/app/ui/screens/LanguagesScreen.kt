@@ -1,8 +1,6 @@
 package kz.aizer.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,18 +18,30 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,22 +51,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kz.aizer.app.asr.DownloadState
 import kz.aizer.app.asr.LanguagePack
 import kz.aizer.app.asr.ModelCatalog
 import kz.aizer.app.asr.PackRegion
-import kz.aizer.app.ui.components.CircleIconButton
-import kz.aizer.app.ui.components.PastelLanguageCard
-import kz.aizer.app.ui.components.PastelMotifWatermark
-import kz.aizer.app.ui.components.PillBadge
-import kz.aizer.app.ui.theme.AizerColors
+import kz.aizer.app.ui.components.M3GeometricWatermark
+import kz.aizer.app.ui.components.M3GroupedSection
+import kz.aizer.app.ui.components.M3LanguageCard
+import kz.aizer.app.ui.components.M3TonalBadge
+import kz.aizer.app.ui.components.groupedItemShape
+import kz.aizer.app.ui.theme.AizerCorners
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LanguagesScreen(
     installedIds: Set<String>,
@@ -70,12 +79,11 @@ fun LanguagesScreen(
     onSetActive: (String) -> Unit,
     contentPadding: PaddingValues
 ) {
+    val cs = MaterialTheme.colorScheme
     var selectedRegion by remember { mutableStateOf(PackRegion.ALL) }
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    var detailPackId by remember(initialDetailPackId) {
-        mutableStateOf(initialDetailPackId)
-    }
+    var detailPackId by remember(initialDetailPackId) { mutableStateOf(initialDetailPackId) }
 
     val detailPack = detailPackId?.let { ModelCatalog.findById(it) }
     if (detailPack != null) {
@@ -118,104 +126,82 @@ fun LanguagesScreen(
             .fillMaxSize()
             .padding(top = contentPadding.calculateTopPadding())
     ) {
-        // Header mirroring reference "Courses" screen
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             if (searchOpen) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(CircleShape)
-                        .background(AizerColors.GlassFillStrong)
-                        .border(1.dp, Color.White, CircleShape)
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = AizerColors.InkMuted,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    BasicTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = AizerColors.Ink),
-                        cursorBrush = SolidColor(AizerColors.Ink),
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 10.dp),
-                        decorationBox = { inner ->
-                            if (query.isEmpty()) {
-                                Text("Тіл іздеу (мыс: ru, tr, ko)", style = MaterialTheme.typography.bodyMedium)
-                            }
-                            inner()
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Тіл іздеу (ru, tr, ko…)") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(onClick = { searchOpen = false; query = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Жабу")
                         }
-                    )
-                }
-                Spacer(Modifier.size(8.dp))
-                CircleIconButton(
-                    icon = Icons.Rounded.Close,
-                    contentDescription = "Жабу",
-                    onClick = { searchOpen = false; query = "" }
+                    },
+                    singleLine = true,
+                    shape = CircleShape,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = cs.surfaceContainerHigh,
+                        unfocusedContainerColor = cs.surfaceContainerHigh,
+                        focusedBorderColor = cs.primary,
+                        unfocusedBorderColor = cs.surfaceContainerHigh
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 )
             } else {
                 Text(
                     text = "Тілдер",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = AizerColors.Ink
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = cs.onSurface,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
-                CircleIconButton(
-                    icon = Icons.Rounded.Search,
-                    contentDescription = "Іздеу",
-                    onClick = { searchOpen = true }
-                )
+                FilledTonalIconButton(onClick = { searchOpen = true }) {
+                    Icon(Icons.Rounded.Search, contentDescription = "Іздеу")
+                }
             }
         }
 
-        // Filter pills row
+        // Standard Material 3 FilterChip row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             PackRegion.entries.forEach { region ->
                 val selected = region == selectedRegion
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (selected) AizerColors.Ink else Color(0xD6FFFFFF))
-                        .border(1.dp, if (selected) AizerColors.Ink else Color.White, CircleShape)
-                        .clickable { selectedRegion = region }
-                        .padding(horizontal = 16.dp, vertical = 9.dp)
-                ) {
-                    Text(
-                        text = region.labelKk,
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                        color = if (selected) Color.White else AizerColors.InkSoft
+                FilterChip(
+                    selected = selected,
+                    onClick = { selectedRegion = region },
+                    label = { Text(region.labelKk) },
+                    leadingIcon = if (selected) {
+                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                    } else null,
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = cs.secondaryContainer,
+                        selectedLabelColor = cs.onSecondaryContainer,
+                        selectedLeadingIconColor = cs.onSecondaryContainer
                     )
-                }
+                )
             }
         }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                start = 20.dp,
-                end = 20.dp,
-                top = 10.dp,
-                bottom = contentPadding.calculateBottomPadding() + 18.dp
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = contentPadding.calculateBottomPadding() + 12.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(filtered, key = { it.id }) { pack ->
                 val isInstalled = pack.id in installedIds
@@ -228,7 +214,7 @@ fun LanguagesScreen(
                     pack.recommended && !isInstalled -> "Ұсынылатын"
                     else -> null
                 }
-                PastelLanguageCard(
+                M3LanguageCard(
                     pack = pack,
                     isInstalled = isInstalled,
                     isActive = isActive,
@@ -240,7 +226,6 @@ fun LanguagesScreen(
     }
 }
 
-/** Detail sheet mirroring the middle-right "Design Basics" screen from the reference image! */
 @Composable
 private fun LanguageDetailView(
     pack: LanguagePack,
@@ -254,26 +239,34 @@ private fun LanguageDetailView(
     onSetActive: () -> Unit,
     contentPadding: PaddingValues
 ) {
+    val cs = MaterialTheme.colorScheme
+    val (headerBg, headerFg) = when (pack.cardPalette % 3) {
+        0 -> cs.secondaryContainer to cs.onSecondaryContainer
+        1 -> cs.tertiaryContainer to cs.onTertiaryContainer
+        else -> cs.primaryContainer to cs.onPrimaryContainer
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(AizerColors.cardGradient(pack.cardPalette))
+            .background(headerBg)
     ) {
-        // Top pastel header with watermark & back button
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = contentPadding.calculateTopPadding() + 8.dp)
-                .height(210.dp)
+                .padding(top = contentPadding.calculateTopPadding() + 6.dp)
+                .height(206.dp)
         ) {
-            PastelMotifWatermark(
+            M3GeometricWatermark(
                 palette = pack.cardPalette,
+                tint = headerFg.copy(alpha = 0.10f),
+                cutoutColor = headerBg,
                 modifier = Modifier.matchParentSize()
             )
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
@@ -281,129 +274,136 @@ private fun LanguageDetailView(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CircleIconButton(
-                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Артқа",
-                        onClick = onBack
-                    )
+                    FilledTonalIconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Артқа")
+                    }
                     if (isInstalled && !pack.bundled) {
-                        CircleIconButton(
-                            icon = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Өшіру",
-                            iconTint = AizerColors.RoseError,
-                            onClick = onDelete
-                        )
+                        FilledTonalIconButton(onClick = onDelete) {
+                            Icon(
+                                Icons.Rounded.DeleteOutline,
+                                contentDescription = "Өшіру",
+                                tint = cs.error
+                            )
+                        }
                     }
                 }
-                Column(modifier = Modifier.padding(bottom = 22.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 20.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillBadge(text = "${pack.sizeMb} MB")
-                        PillBadge(text = if (pack.bundled) "Кірістірілген" else if (isInstalled) "Орнатылған" else "TinyASR INT4")
+                        M3TonalBadge(
+                            text = "${pack.sizeMb} MB",
+                            containerColor = cs.surface.copy(alpha = 0.72f),
+                            contentColor = cs.onSurface
+                        )
+                        M3TonalBadge(
+                            text = if (pack.bundled) "Кірістірілген" else if (isInstalled) "Орнатылған" else "TinyASR INT4",
+                            containerColor = cs.surface.copy(alpha = 0.72f),
+                            contentColor = cs.onSurface
+                        )
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
                     Text(
                         text = pack.titleKk,
-                        style = MaterialTheme.typography.displaySmall.copy(fontSize = 27.sp),
-                        color = AizerColors.Ink
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = headerFg
                     )
                 }
             }
         }
 
-        // Crisp white rounded sheet matching reference Design Basics screen
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
-                .background(Color.White)
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            color = cs.surface
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 24.dp, vertical = 24.dp)
-                    .padding(bottom = contentPadding.calculateBottomPadding() + 72.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                SpecRow(Icons.Rounded.Storage, "Файл көлемі", "${pack.sizeMb} MB (.tzf.gz)")
-                SpecRow(Icons.Rounded.Translate, "Қамтылған тілдер", pack.languages.joinToString(", ").uppercase())
-                SpecRow(Icons.Rounded.Memory, "Жад (RAM)", "~46 MB (бір модель)")
-
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Сипаттама",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = AizerColors.Ink
-                )
-                Text(
-                    text = pack.subtitleKk,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = AizerColors.InkSoft
-                )
-                if (pack.id == "en-ru-uk") {
-                    Text(
-                        text = "Ескерту: TinyASR репосында орыс тілі бөлек емес — en-ru-uk пакетінде бірге келеді. TikTok/Instagram-да орысша видео басталғанда tinylid оны өзі іске қосады.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AizerColors.InkMuted
-                    )
-                }
-
-                when (downloadState) {
-                    is DownloadState.Downloading -> {
-                        Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = { downloadState.progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(7.dp)
-                                .clip(CircleShape),
-                            color = AizerColors.Ink,
-                            trackColor = Color(0xFFECEEF4)
-                        )
-                        Text(
-                            text = "Жүктелуде: ${(downloadState.progress * 100).toInt()}% (${downloadState.downloadedBytes / 1_048_576} / ${downloadState.totalBytes / 1_048_576} MB)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = AizerColors.InkMuted
-                        )
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 20.dp)
+                        .padding(bottom = contentPadding.calculateBottomPadding() + 74.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    M3GroupedSection(title = "Сипаттамалар") {
+                        SpecListItem(0, 3, Icons.Rounded.Storage, "Файл көлемі", "${pack.sizeMb} MB (.tzf.gz)")
+                        SpecListItem(1, 3, Icons.Rounded.Translate, "Тіл кодтары", pack.languages.joinToString(", ").uppercase())
+                        SpecListItem(2, 3, Icons.Rounded.Memory, "Жад (RAM)", "~46 MB (бір модель)")
                     }
-                    is DownloadState.Error -> {
-                        Text(
+
+                    Text(
+                        text = pack.subtitleKk,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = cs.onSurface,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+
+                    if (pack.id == "en-ru-uk") {
+                        Surface(
+                            shape = RoundedCornerShape(AizerCorners.ExpressiveLarge),
+                            color = cs.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "TinyASR репосында орыс тілі бөлек емес — en-ru-uk пакетінде бірге келеді. TikTok/Instagram-да орысша видео басталғанда tinylid оны өзі іске қосады.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = cs.onSurfaceVariant,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+
+                    when (downloadState) {
+                        is DownloadState.Downloading -> {
+                            LinearProgressIndicator(
+                                progress = { downloadState.progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(CircleShape),
+                                strokeCap = StrokeCap.Round
+                            )
+                            Text(
+                                text = "Жүктелуде: ${(downloadState.progress * 100).toInt()}% (${downloadState.downloadedBytes / 1_048_576} / ${downloadState.totalBytes / 1_048_576} MB)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
+                        is DownloadState.Error -> Text(
                             text = "Қате: ${downloadState.message}",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = AizerColors.RoseError
+                            color = cs.error,
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         )
+                        DownloadState.Idle -> Unit
                     }
-                    DownloadState.Idle -> Unit
                 }
-            }
 
-            // Floating dark pill CTA at bottom of detail sheet
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-                    .padding(bottom = contentPadding.calculateBottomPadding() + 14.dp)
-            ) {
-                val (label, action) = when {
-                    downloadState is DownloadState.Downloading -> "Бас тарту" to onCancel
-                    !isInstalled -> "Жүктеп алу · ${pack.sizeMb} MB" to onDownload
-                    isActive -> "Белсенді модель ✓" to {}
-                    else -> "Белсенді ету" to onSetActive
-                }
                 Box(
                     modifier = Modifier
+                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(54.dp)
-                        .clip(CircleShape)
-                        .background(if (isActive && isInstalled) AizerColors.MintOk else AizerColors.Ink)
-                        .clickable(onClick = action),
-                    contentAlignment = Alignment.Center
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = contentPadding.calculateBottomPadding() + 14.dp)
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White
-                    )
+                    when {
+                        downloadState is DownloadState.Downloading -> FilledTonalButton(
+                            onClick = onCancel,
+                            modifier = Modifier.fillMaxWidth().height(54.dp)
+                        ) { Text("Бас тарту") }
+                        !isInstalled -> Button(
+                            onClick = onDownload,
+                            modifier = Modifier.fillMaxWidth().height(54.dp)
+                        ) { Text("Жүктеп алу · ${pack.sizeMb} MB") }
+                        isActive -> FilledTonalButton(
+                            onClick = {},
+                            enabled = false,
+                            modifier = Modifier.fillMaxWidth().height(54.dp)
+                        ) { Text("Белсенді модель ✓") }
+                        else -> Button(
+                            onClick = onSetActive,
+                            modifier = Modifier.fillMaxWidth().height(54.dp)
+                        ) { Text("Белсенді ету") }
+                    }
                 }
             }
         }
@@ -411,32 +411,13 @@ private fun LanguageDetailView(
 }
 
 @Composable
-private fun SpecRow(icon: ImageVector, label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = AizerColors.Ink,
-                modifier = Modifier.size(19.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                color = AizerColors.Ink
-            )
-        }
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = AizerColors.InkMuted
-        )
-    }
+private fun SpecListItem(index: Int, count: Int, icon: ImageVector, label: String, value: String) {
+    val cs = MaterialTheme.colorScheme
+    ListItem(
+        headlineContent = { Text(label, style = MaterialTheme.typography.bodyLarge) },
+        leadingContent = { Icon(icon, contentDescription = null, tint = cs.primary) },
+        trailingContent = { Text(value, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant) },
+        colors = ListItemDefaults.colors(containerColor = cs.surfaceContainerLow),
+        modifier = Modifier.clip(groupedItemShape(index, count))
+    )
 }

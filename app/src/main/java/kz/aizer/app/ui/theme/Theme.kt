@@ -1,192 +1,209 @@
 package kz.aizer.app.ui.theme
 
+import android.os.Build
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kz.aizer.app.R
+import kz.aizer.app.data.AppThemeMode
 
-object AizerColors {
-    // Primary dark charcoal from reference image
-    val Ink = Color(0xFF1E1F24)
-    val InkSoft = Color(0xFF3A3D47)
-    val InkMuted = Color(0xFF6B7080)
-    val InkHint = Color(0xFF9399A8)
+/**
+ * Fallback Material You tonal palettes derived from aizer's signature misty-teal / periwinkle seed
+ * (used on Android 10–11 or when Dynamic Color is toggled off in Settings).
+ */
+private val FallbackLightColors: ColorScheme = lightColorScheme(
+    primary = Color(0xFF33617A),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFC7E7F8),
+    onPrimaryContainer = Color(0xFF062536),
+    secondary = Color(0xFF535D7E),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFDCE1F9),
+    onSecondaryContainer = Color(0xFF151C36),
+    tertiary = Color(0xFF755078),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFF6D8F8),
+    onTertiaryContainer = Color(0xFF2C1030),
+    error = Color(0xFFBA1A1A),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002),
+    background = Color(0xFFF7F9FC),
+    onBackground = Color(0xFF191C20),
+    surface = Color(0xFFF7F9FC),
+    onSurface = Color(0xFF191C20),
+    surfaceVariant = Color(0xFFDFE3EB),
+    onSurfaceVariant = Color(0xFF43474E),
+    outline = Color(0xFF73777F),
+    outlineVariant = Color(0xFFC3C7CF),
+    inverseSurface = Color(0xFF2E3135),
+    inverseOnSurface = Color(0xFFEFF0F4),
+    inversePrimary = Color(0xFF9ECBE6),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF1F4F8),
+    surfaceContainer = Color(0xFFECEEF3),
+    surfaceContainerHigh = Color(0xFFE6E8EE),
+    surfaceContainerHighest = Color(0xFFE0E2E8)
+)
 
-    // Frosted surfaces
-    val GlassFill = Color(0xB8FFFFFF)       // ~72% white
-    val GlassFillStrong = Color(0xDBFFFFFF) // ~86% white
-    val GlassBorder = Color(0xD9FFFFFF)
-    val DividerSubtle = Color(0x181E1F24)
+private val FallbackDarkColors: ColorScheme = darkColorScheme(
+    primary = Color(0xFF9ECBE6),
+    onPrimary = Color(0xFF00344A),
+    primaryContainer = Color(0xFF184961),
+    onPrimaryContainer = Color(0xFFC7E7F8),
+    secondary = Color(0xFFBCC5E8),
+    onSecondary = Color(0xFF252F4D),
+    secondaryContainer = Color(0xFF3C4665),
+    onSecondaryContainer = Color(0xFFDCE1F9),
+    tertiary = Color(0xFFE3B7E6),
+    onTertiary = Color(0xFF442348),
+    tertiaryContainer = Color(0xFF5C3960),
+    onTertiaryContainer = Color(0xFFF6D8F8),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A),
+    onErrorContainer = Color(0xFFFFDAD6),
+    background = Color(0xFF111418),
+    onBackground = Color(0xFFE1E2E8),
+    surface = Color(0xFF111418),
+    onSurface = Color(0xFFE1E2E8),
+    surfaceVariant = Color(0xFF43474E),
+    onSurfaceVariant = Color(0xFFC3C7CF),
+    outline = Color(0xFF8D9199),
+    outlineVariant = Color(0xFF43474E),
+    inverseSurface = Color(0xFFE1E2E8),
+    inverseOnSurface = Color(0xFF2E3135),
+    inversePrimary = Color(0xFF33617A),
+    surfaceContainerLowest = Color(0xFF0B0E12),
+    surfaceContainerLow = Color(0xFF191C20),
+    surfaceContainer = Color(0xFF1D2024),
+    surfaceContainerHigh = Color(0xFF272A2F),
+    surfaceContainerHighest = Color(0xFF32353A)
+)
 
-    // Mesh background stops (top-left teal -> center pearl -> bottom lavender/pink)
-    val MeshTopLeft = Color(0xFFC8DFE5)
-    val MeshTopRight = Color(0xFFD9E7ED)
-    val MeshMid = Color(0xFFEEEFF6)
-    val MeshBottomLeft = Color(0xFFE7D6EE)
-    val MeshBottomRight = Color(0xFFEFD0E7)
+/** Semantic accents kept alongside M3 ColorScheme for status indicators only. */
+object AizerStatusColors {
+    val ActiveMint = Color(0xFF2FA384)
+    val WarningAmber = Color(0xFFC98A2B)
+}
 
-    // Status dot tones
-    val MintOk = Color(0xFF4BB59A)
-    val SkyActive = Color(0xFF5FAFD0)
-    val VioletVideo = Color(0xFF8C7AE6)
-    val AmberWait = Color(0xFFE2A84B)
-    val RoseError = Color(0xFFD96C7E)
+/** Material 3 Expressive-inspired spring motion tokens (underdamped spatial, critically damped effects). */
+object AizerMotion {
+    fun <T> spatialDefault(): SpringSpec<T> = spring(
+        dampingRatio = 0.78f,
+        stiffness = Spring.StiffnessMediumLow
+    )
 
-    // Dot-grid inactive cell
-    val DotIdle = Color(0x99FFFFFF)
-    val DotIdleDark = Color(0x38FFFFFF)
+    fun <T> spatialFast(): SpringSpec<T> = spring(
+        dampingRatio = 0.74f,
+        stiffness = Spring.StiffnessMedium
+    )
 
-    // Pastel language card gradients (0: lavender/pink, 1: peach/rose, 2: mint/sky)
-    fun cardGradient(palette: Int): Brush = when (palette % 3) {
-        0 -> Brush.linearGradient(listOf(Color(0xFFE9C7ED), Color(0xFFDADDF5)))
-        1 -> Brush.linearGradient(listOf(Color(0xFFF3DCA9), Color(0xFFEFC5CB)))
-        else -> Brush.linearGradient(listOf(Color(0xFFC3E2E6), Color(0xFFDCE4F4)))
-    }
+    fun <T> effectsDefault(): SpringSpec<T> = spring(
+        dampingRatio = 1.0f,
+        stiffness = Spring.StiffnessMedium
+    )
 
-    fun cardGradientSolid(palette: Int): Pair<Color, Color> = when (palette % 3) {
-        0 -> Color(0xFFE9C7ED) to Color(0xFFDADDF5)
-        1 -> Color(0xFFF3DCA9) to Color(0xFFEFC5CB)
-        else -> Color(0xFFC3E2E6) to Color(0xFFDCE4F4)
-    }
-
-    val meshBackgroundBrush = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0.0f to MeshTopLeft,
-            0.34f to MeshTopRight,
-            0.62f to MeshMid,
-            0.86f to MeshBottomLeft,
-            1.0f to MeshBottomRight
-        )
+    val slideOffset: SpringSpec<IntOffset> = spring(
+        dampingRatio = 0.80f,
+        stiffness = Spring.StiffnessMediumLow
     )
 }
 
+/** Material 3 5-step Shapes scale (4dp -> 8dp -> 12dp -> 16dp -> 28dp) plus Expressive corner helpers. */
+val AizerShapes = Shapes(
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp),
+    extraLarge = RoundedCornerShape(28.dp)
+)
+
+object AizerCorners {
+    val GroupedOuter = 24.dp
+    val GroupedInner = 4.dp
+    val HeroCard = 28.dp
+    val ExpressiveLarge = 20.dp
+}
+
+/** Onest variable font with verified 100% Kazakh Cyrillic coverage (Ә, Ғ, Қ, Ң, Ө, Ұ, Ү, Һ, І). */
 @OptIn(ExperimentalTextApi::class)
 val OnestFontFamily: FontFamily = FontFamily(
-    Font(
-        resId = R.font.onest_variable,
-        weight = FontWeight.Normal,
-        variationSettings = FontVariation.Settings(FontVariation.weight(400))
-    ),
-    Font(
-        resId = R.font.onest_variable,
-        weight = FontWeight.Medium,
-        variationSettings = FontVariation.Settings(FontVariation.weight(500))
-    ),
-    Font(
-        resId = R.font.onest_variable,
-        weight = FontWeight.SemiBold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(600))
-    ),
-    Font(
-        resId = R.font.onest_variable,
-        weight = FontWeight.Bold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(700))
-    ),
-    Font(
-        resId = R.font.onest_variable,
-        weight = FontWeight.ExtraBold,
-        variationSettings = FontVariation.Settings(FontVariation.weight(800))
-    )
+    Font(R.font.onest_variable, FontWeight.Normal, variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+    Font(R.font.onest_variable, FontWeight.Medium, variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+    Font(R.font.onest_variable, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+    Font(R.font.onest_variable, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+    Font(R.font.onest_variable, FontWeight.ExtraBold, variationSettings = FontVariation.Settings(FontVariation.weight(800)))
 )
 
-private val AizerTypography = Typography(
-    displaySmall = TextStyle(
-        fontFamily = OnestFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
-        letterSpacing = (-0.6).sp,
-        color = AizerColors.Ink
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = OnestFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.4).sp,
-        color = AizerColors.Ink
-    ),
-    titleLarge = TextStyle(
-        fontFamily = OnestFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.2).sp,
-        color = AizerColors.Ink
-    ),
-    titleMedium = TextStyle(
-        fontFamily = OnestFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        color = AizerColors.Ink
-    ),
-    bodyLarge = TextStyle(
-        fontFamily = OnestFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 21.sp,
-        color = AizerColors.Ink
-    ),
-    bodyMedium = TextStyle(
-        fontFamily = OnestFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 13.5.sp,
-        lineHeight = 19.sp,
-        color = AizerColors.InkMuted
-    ),
-    labelLarge = TextStyle(
-        fontFamily = OnestFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 18.sp,
-        color = AizerColors.Ink
-    ),
-    labelMedium = TextStyle(
-        fontFamily = OnestFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        color = AizerColors.InkSoft
-    ),
-    labelSmall = TextStyle(
-        fontFamily = OnestFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        color = AizerColors.InkMuted
-    )
-)
-
-private val AizerColorScheme = lightColorScheme(
-    primary = AizerColors.Ink,
-    onPrimary = Color.White,
-    secondary = AizerColors.SkyActive,
-    onSecondary = Color.White,
-    background = AizerColors.MeshMid,
-    onBackground = AizerColors.Ink,
-    surface = Color.White,
-    onSurface = AizerColors.Ink,
-    surfaceVariant = AizerColors.GlassFill,
-    onSurfaceVariant = AizerColors.InkMuted,
-    error = AizerColors.RoseError
+/** Full 15-style Material Design 3 Type Scale bound to OnestFontFamily. */
+val AizerTypography = Typography(
+    displayLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Normal, fontSize = 57.sp, lineHeight = 64.sp, letterSpacing = (-0.25).sp),
+    displayMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Normal, fontSize = 45.sp, lineHeight = 52.sp, letterSpacing = 0.sp),
+    displaySmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Medium, fontSize = 36.sp, lineHeight = 44.sp, letterSpacing = 0.sp),
+    headlineLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Medium, fontSize = 32.sp, lineHeight = 40.sp, letterSpacing = 0.sp),
+    headlineMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Medium, fontSize = 28.sp, lineHeight = 36.sp, letterSpacing = 0.sp),
+    headlineSmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 24.sp, lineHeight = 32.sp, letterSpacing = 0.sp),
+    titleLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = 0.sp),
+    titleMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp),
+    titleSmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
+    bodyLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Normal, fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.5.sp),
+    bodyMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.25.sp),
+    bodySmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.Normal, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.4.sp),
+    labelLarge = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
+    labelMedium = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp),
+    labelSmall = TextStyle(fontFamily = OnestFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.5.sp)
 )
 
 @Composable
-fun AizerTheme(content: @Composable () -> Unit) {
+fun isAizerDarkTheme(themeMode: AppThemeMode): Boolean = when (themeMode) {
+    AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+    AppThemeMode.LIGHT -> false
+    AppThemeMode.DARK -> true
+}
+
+@Composable
+fun AizerTheme(
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    dynamicColor: Boolean = true,
+    content: @Composable () -> Unit
+) {
+    val darkTheme = isAizerDarkTheme(themeMode)
+    val context = LocalContext.current
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> FallbackDarkColors
+        else -> FallbackLightColors
+    }
+
     MaterialTheme(
-        colorScheme = AizerColorScheme,
+        colorScheme = colorScheme,
         typography = AizerTypography,
+        shapes = AizerShapes,
         content = content
     )
 }

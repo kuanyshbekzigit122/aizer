@@ -37,6 +37,12 @@ class FloatingBubbleView(context: Context) : View(context) {
             }
         }
 
+    var dynamicPalette: DynamicOverlayPalette.Colors? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     var dragging: Boolean = false
         set(value) {
             field = value
@@ -48,11 +54,14 @@ class FloatingBubbleView(context: Context) : View(context) {
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
-    private fun accentColor(): Int = when (visualState) {
-        BubbleVisualState.IDLE -> Color.parseColor("#8A90A0")
-        BubbleVisualState.MIC_ACTIVE -> Color.parseColor("#4BB59A")
-        BubbleVisualState.INTERNAL_ACTIVE -> Color.parseColor("#8479E6")
-        BubbleVisualState.SWITCHING, BubbleVisualState.PAUSED -> Color.parseColor("#E2A84B")
+    private fun accentColor(): Int {
+        val dyn = dynamicPalette
+        return when (visualState) {
+            BubbleVisualState.IDLE -> dyn?.surfaceRingIdle ?: Color.parseColor("#8A90A0")
+            BubbleVisualState.MIC_ACTIVE -> dyn?.primary ?: Color.parseColor("#2FA384")
+            BubbleVisualState.INTERNAL_ACTIVE -> dyn?.tertiary ?: Color.parseColor("#8479E6")
+            BubbleVisualState.SWITCHING, BubbleVisualState.PAUSED -> Color.parseColor("#E2A84B")
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -73,17 +82,23 @@ class FloatingBubbleView(context: Context) : View(context) {
             canvas.drawCircle(cx, cy, glowR, glowPaint)
         }
 
-        // Frosted pastel disc
-        bgPaint.shader = LinearGradient(
-            cx - coreR, cy - coreR, cx + coreR, cy + coreR,
-            intArrayOf(
-                Color.argb(242, 232, 245, 249),
-                Color.argb(242, 244, 242, 252),
-                Color.argb(242, 246, 228, 243)
-            ),
-            null,
-            Shader.TileMode.CLAMP
-        )
+        // Material You tonal disc
+        val dyn = dynamicPalette
+        if (dyn != null) {
+            bgPaint.shader = null
+            bgPaint.color = dyn.surfaceBubble
+        } else {
+            bgPaint.shader = LinearGradient(
+                cx - coreR, cy - coreR, cx + coreR, cy + coreR,
+                intArrayOf(
+                    Color.argb(242, 232, 245, 249),
+                    Color.argb(242, 244, 242, 252),
+                    Color.argb(242, 246, 228, 243)
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+        }
         canvas.drawCircle(cx, cy, coreR, bgPaint)
         bgPaint.shader = null
 
@@ -102,7 +117,7 @@ class FloatingBubbleView(context: Context) : View(context) {
                 (sin(now * 0.012 + i * 0.9) * 0.4f + rmsLevel * 1.1f).toFloat().coerceAtLeast(0f)
             } else 0f
             val h = baseHeights[i] + if (liveExtra > 0.55f && i != 0 && i != 4) 1 else 0
-            val dotColor = if (i == 2 && visualState != BubbleVisualState.IDLE) accent else Color.parseColor("#1E1F24")
+            val dotColor = if (i == 2 && visualState != BubbleVisualState.IDLE) accent else (dyn?.dotMark ?: Color.parseColor("#1E1F24"))
             dotPaint.color = dotColor
             for (r in 0 until h) {
                 val dy = cy + (r - (h - 1) / 2f) * step

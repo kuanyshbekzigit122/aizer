@@ -9,8 +9,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,15 +27,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntOffset
@@ -57,19 +68,20 @@ import kz.aizer.app.data.AuraTheme
 import kz.aizer.app.data.VisualizerPalette
 import kz.aizer.app.data.VisualizerPosition
 import kz.aizer.app.overlay.DotGridPreview
-import kz.aizer.app.ui.components.FrostedCard
-import kz.aizer.app.ui.theme.AizerColors
+import kz.aizer.app.ui.theme.AizerCorners
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private data class PreviewDot(val x: Float, val y: Float, val bornMs: Long, val color: Color)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VisualStudioScreen(
     settings: AizerSettings,
     onUpdate: ((AizerSettings) -> AizerSettings) -> Unit,
     contentPadding: PaddingValues
 ) {
+    val cs = MaterialTheme.colorScheme
     val inf = rememberInfiniteTransition(label = "visPreview")
     val phase by inf.animateFloat(
         initialValue = 0f,
@@ -84,15 +96,19 @@ fun VisualStudioScreen(
             (v * env).coerceIn(0.1f, 0.96f)
         }
     }
+    val dynamicDotColors = remember(cs.primary, cs.secondary, cs.tertiary) {
+        intArrayOf(cs.primary.toArgb(), cs.secondary.toArgb(), cs.tertiary.toArgb())
+    }
 
     // Interactive drag-to-feel Aura Bubble playground state
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
     var bubblePos by remember { mutableStateOf(Offset(260f, 150f)) }
     val trail = remember { mutableStateListOf<PreviewDot>() }
-    var tick by remember { mutableStateOf(0L) }
-    var colorIdx by remember { mutableStateOf(0) }
+    var tick by remember { mutableLongStateOf(0L) }
+    var colorIdx by remember { mutableIntStateOf(0) }
 
     val auraColors = when (settings.auraTheme) {
+        AuraTheme.DYNAMIC -> listOf(cs.primary, cs.secondary, cs.tertiary)
         AuraTheme.PASTEL -> listOf(Color(0xFF83C9E2), Color(0xFFB5B6F3), Color(0xFFE3A6DE), Color(0xFFF5CBB5))
         AuraTheme.OCEAN -> listOf(Color(0xFF61C0E8), Color(0xFF7DD8C9), Color(0xFF92B4F4))
         AuraTheme.LILAC -> listOf(Color(0xFFB49BF5), Color(0xFFE2A4DF), Color(0xFFF5B8CE))
@@ -112,18 +128,24 @@ fun VisualStudioScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(contentPadding)
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             text = "Визуал және аура",
-            style = MaterialTheme.typography.headlineMedium,
-            color = AizerColors.Ink
+            style = MaterialTheme.typography.headlineLarge,
+            color = cs.onSurface,
+            modifier = Modifier.padding(horizontal = 4.dp)
         )
 
-        // Interactive Aura Bubble Playground
-        FrostedCard(modifier = Modifier.fillMaxWidth()) {
+        // Aura Floating Bubble card
+        Card(
+            shape = RoundedCornerShape(AizerCorners.HeroCard),
+            colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerHigh),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Column(modifier = Modifier.padding(18.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -133,14 +155,14 @@ fun VisualStudioScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Көпіршік аурасы", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Сүйреп көріңіз — артынан пастель шлейф қалады",
-                            style = MaterialTheme.typography.bodyMedium
+                            "Сүйреп көріңіз — артынан шлейф қалады",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant
                         )
                     }
                     Switch(
                         checked = settings.auraEnabled,
-                        onCheckedChange = { on -> onUpdate { it.copy(auraEnabled = on) } },
-                        colors = aizerSwitchColors()
+                        onCheckedChange = { on -> onUpdate { it.copy(auraEnabled = on) } }
                     )
                 }
 
@@ -150,20 +172,16 @@ fun VisualStudioScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(132.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFFD6E9EE), Color(0xFFEBEAF7), Color(0xFFF1D4EC))
-                            )
-                        )
-                        .border(1.dp, Color(0xB3FFFFFF), RoundedCornerShape(22.dp))
+                        .clip(RoundedCornerShape(AizerCorners.ExpressiveLarge))
+                        .background(cs.surfaceContainerLowest)
+                        .border(1.dp, cs.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(AizerCorners.ExpressiveLarge))
                         .onSizeChanged {
                             boxSize = it
                             if (bubblePos == Offset(260f, 150f)) {
                                 bubblePos = Offset(it.width * 0.5f, it.height * 0.5f)
                             }
                         }
-                        .pointerInput(settings.auraEnabled, settings.auraTheme) {
+                        .pointerInput(settings.auraEnabled, settings.auraTheme, auraColors) {
                             detectDragGestures { change, drag ->
                                 change.consume()
                                 val maxX = (boxSize.width - 56f).coerceAtLeast(56f)
@@ -208,31 +226,42 @@ fun VisualStudioScreen(
                         }
                     }
 
-                    // Mini draggable bubble handle
                     Box(
                         modifier = Modifier
                             .offset { IntOffset((bubblePos.x - 26.dp.toPx()).roundToInt(), (bubblePos.y - 26.dp.toPx()).roundToInt()) }
                             .size(52.dp)
                             .clip(CircleShape)
-                            .background(Color(0xF0FFFFFF))
-                            .border(2.dp, AizerColors.SkyActive, CircleShape),
+                            .background(cs.primaryContainer)
+                            .border(2.dp, cs.primary, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("a", style = MaterialTheme.typography.titleMedium, color = AizerColors.Ink)
+                        Text("a", style = MaterialTheme.typography.titleMedium, color = cs.onPrimaryContainer)
                     }
                 }
 
                 Spacer(Modifier.height(12.dp))
-                ChoicePillRow(
-                    options = AuraTheme.entries.map { it to it.labelKk },
-                    selected = settings.auraTheme,
-                    onSelect = { t -> onUpdate { it.copy(auraTheme = t) } }
-                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AuraTheme.entries.forEach { theme ->
+                        FilterChip(
+                            selected = settings.auraTheme == theme,
+                            onClick = { onUpdate { it.copy(auraTheme = theme) } },
+                            label = { Text(theme.labelKk) }
+                        )
+                    }
+                }
             }
         }
 
         // Dot-Grid Visualizer settings card
-        FrostedCard(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            shape = RoundedCornerShape(AizerCorners.HeroCard),
+            colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerHigh),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Column(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -245,28 +274,23 @@ fun VisualStudioScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Dot-grid аудиовизуализатор", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "TikTok пен Instagram видеосында дауыспен бірге толқиды",
-                            style = MaterialTheme.typography.bodyMedium
+                            "TikTok пен Instagram видеосында дауыспен бірге шығады",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant
                         )
                     }
                     Switch(
                         checked = settings.visualizerEnabled,
-                        onCheckedChange = { on -> onUpdate { it.copy(visualizerEnabled = on) } },
-                        colors = aizerSwitchColors()
+                        onCheckedChange = { on -> onUpdate { it.copy(visualizerEnabled = on) } }
                     )
                 }
 
-                // Live preview mirroring the REAL TikTok/IG edge layout:
-                // high-contrast obsidian subtitle pill strictly ABOVE the frameless dot-matrix edge!
+                // Live dark edge preview matching actual overlay layout
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0xFF2B2E38), Color(0xFF14161E))
-                            )
-                        )
+                        .clip(RoundedCornerShape(AizerCorners.ExpressiveLarge))
+                        .background(Brush.verticalGradient(listOf(Color(0xFF282B36), Color(0xFF101219))))
                         .padding(top = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -274,14 +298,14 @@ fun VisualStudioScreen(
                     Box(
                         modifier = Modifier
                             .padding(horizontal = 14.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(Color(0xE60B0D14))
-                            .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(18.dp))
+                            .border(1.dp, Color(0x40FFFFFF), RoundedCornerShape(16.dp))
                             .padding(horizontal = 14.dp, vertical = 9.dp)
                     ) {
                         Text(
                             text = "Бүгін біз жаңа мүмкіндікті тексереміз…",
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = Color.White
                         )
                     }
@@ -293,9 +317,10 @@ fun VisualStudioScreen(
                             rows = 6,
                             onDark = true,
                             symmetric = true,
+                            dynamicStops = dynamicDotColors,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(64.dp)
+                                .height(62.dp)
                         )
                     } else {
                         Spacer(Modifier.height(10.dp))
@@ -304,129 +329,106 @@ fun VisualStudioScreen(
 
                 Text("Қай қолданбада көрсету", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterToggleChip("TikTok", settings.visualizerInTikTok) {
+                    M3ToggleChip("TikTok", settings.visualizerInTikTok) {
                         onUpdate { s -> s.copy(visualizerInTikTok = !s.visualizerInTikTok) }
                     }
-                    FilterToggleChip("Instagram", settings.visualizerInInstagram) {
+                    M3ToggleChip("Instagram", settings.visualizerInInstagram) {
                         onUpdate { s -> s.copy(visualizerInInstagram = !s.visualizerInInstagram) }
                     }
-                    FilterToggleChip("Барлығы", settings.visualizerInAllApps) {
+                    M3ToggleChip("Барлығы", settings.visualizerInAllApps) {
                         onUpdate { s -> s.copy(visualizerInAllApps = !s.visualizerInAllApps) }
                     }
                 }
 
                 Text("Экрандағы орны", style = MaterialTheme.typography.labelLarge)
-                ChoicePillRow(
-                    options = VisualizerPosition.entries.map { it to it.labelKk },
-                    selected = settings.visualizerPosition,
-                    onSelect = { pos -> onUpdate { it.copy(visualizerPosition = pos) } }
-                )
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    VisualizerPosition.entries.forEachIndexed { idx, pos ->
+                        SegmentedButton(
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = idx,
+                                count = VisualizerPosition.entries.size
+                            ),
+                            selected = settings.visualizerPosition == pos,
+                            onClick = { onUpdate { it.copy(visualizerPosition = pos) } },
+                            label = { Text(pos.labelKk) }
+                        )
+                    }
+                }
 
                 Text(
-                    "Жиектен арақашықтық (${(settings.visualizerOffsetFraction * 100).toInt()}%)",
-                    style = MaterialTheme.typography.labelMedium
+                    "Жиектен арақашықтық: ${(settings.visualizerOffsetFraction * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = cs.onSurfaceVariant
                 )
                 Slider(
                     value = settings.visualizerOffsetFraction,
                     onValueChange = { v -> onUpdate { it.copy(visualizerOffsetFraction = v) } },
-                    valueRange = 0.02f..0.28f,
-                    colors = aizerSliderColors()
+                    valueRange = 0.02f..0.28f
                 )
 
                 Text("Түс палитрасы", style = MaterialTheme.typography.labelLarge)
-                ChoicePillRow(
-                    options = VisualizerPalette.entries.map { it to it.labelKk },
-                    selected = settings.visualizerPalette,
-                    onSelect = { pal -> onUpdate { it.copy(visualizerPalette = pal) } }
-                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    VisualizerPalette.entries.forEach { pal ->
+                        FilterChip(
+                            selected = settings.visualizerPalette == pal,
+                            onClick = { onUpdate { it.copy(visualizerPalette = pal) } },
+                            label = { Text(pal.labelKk) }
+                        )
+                    }
+                }
             }
         }
 
-        // Subtitle appearance card
-        FrostedCard(modifier = Modifier.fillMaxWidth()) {
+        // Subtitle typography & opacity
+        Card(
+            shape = RoundedCornerShape(AizerCorners.HeroCard),
+            colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Column(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text("Субтитр көрінісі", style = MaterialTheme.typography.titleMedium)
-                Text("Қаріп өлшемі: ${settings.captionFontSp.toInt()} sp", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    "Қаріп өлшемі: ${settings.captionFontSp.toInt()} sp",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = cs.onSurfaceVariant
+                )
                 Slider(
                     value = settings.captionFontSp,
                     onValueChange = { v -> onUpdate { it.copy(captionFontSp = v) } },
-                    valueRange = 14f..24f,
-                    colors = aizerSliderColors()
+                    valueRange = 14f..24f
                 )
-                Text("Фон тығыздығы: ${(settings.overlayOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                Text(
+                    "Фон тығыздығы: ${(settings.overlayOpacity * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = cs.onSurfaceVariant
+                )
                 Slider(
                     value = settings.overlayOpacity,
                     onValueChange = { v -> onUpdate { it.copy(overlayOpacity = v) } },
-                    valueRange = 0.50f..0.95f,
-                    colors = aizerSliderColors()
+                    valueRange = 0.65f..0.96f
                 )
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
-private fun <T> ChoicePillRow(
-    options: List<Pair<T, String>>,
-    selected: T,
-    onSelect: (T) -> Unit
-) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { (value, label) ->
-            val active = value == selected
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (active) AizerColors.Ink else Color(0xBAFFFFFF))
-                    .border(1.dp, if (active) AizerColors.Ink else Color.White, CircleShape)
-                    .clickable { onSelect(value) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (active) Color.White else AizerColors.InkSoft
-                )
-            }
-        }
-    }
+private fun M3ToggleChip(label: String, checked: Boolean, onToggle: () -> Unit) {
+    FilterChip(
+        selected = checked,
+        onClick = onToggle,
+        label = { Text(label) },
+        leadingIcon = if (checked) {
+            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+        } else null
+    )
 }
-
-@Composable
-private fun FilterToggleChip(label: String, checked: Boolean, onToggle: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(if (checked) AizerColors.Ink else Color(0xBAFFFFFF))
-            .border(1.dp, if (checked) AizerColors.Ink else Color.White, CircleShape)
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    ) {
-        Text(
-            text = if (checked) "$label ✓" else label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (checked) Color.White else AizerColors.InkSoft
-        )
-    }
-}
-
-@Composable
-internal fun aizerSwitchColors() = SwitchDefaults.colors(
-    checkedThumbColor = Color.White,
-    checkedTrackColor = AizerColors.Ink,
-    uncheckedThumbColor = Color.White,
-    uncheckedTrackColor = Color(0x401E1F24),
-    uncheckedBorderColor = Color.Transparent
-)
-
-@Composable
-internal fun aizerSliderColors() = SliderDefaults.colors(
-    thumbColor = AizerColors.Ink,
-    activeTrackColor = AizerColors.Ink,
-    inactiveTrackColor = Color(0x281E1F24)
-)

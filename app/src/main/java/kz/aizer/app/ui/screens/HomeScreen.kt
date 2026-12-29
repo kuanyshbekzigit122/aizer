@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,8 +32,17 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,19 +50,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kz.aizer.app.asr.ModelCatalog
 import kz.aizer.app.data.AizerSettings
 import kz.aizer.app.data.AudioSourceMode
 import kz.aizer.app.overlay.DotGridPreview
-import kz.aizer.app.ui.components.FrostedCard
-import kz.aizer.app.ui.components.PillBadge
-import kz.aizer.app.ui.theme.AizerColors
+import kz.aizer.app.ui.components.M3TonalBadge
+import kz.aizer.app.ui.theme.AizerCorners
+import kz.aizer.app.ui.theme.AizerStatusColors
 import kotlin.math.sin
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     settings: AizerSettings,
@@ -73,10 +81,10 @@ fun HomeScreen(
     onToggleSource: (AudioSourceMode) -> Unit,
     contentPadding: PaddingValues
 ) {
+    val cs = MaterialTheme.colorScheme
     val activePack = ModelCatalog.findById(settings.activePackId)
         ?: ModelCatalog.findById(ModelCatalog.DEFAULT_PACK_ID)
 
-    // Gentle ambient wave on Home when bubble is idle so the card feels alive like the reference dot chart
     val inf = rememberInfiniteTransition(label = "idleWave")
     val phase by inf.animateFloat(
         initialValue = 0f,
@@ -96,94 +104,101 @@ fun HomeScreen(
         }
     }
 
+    val dynamicDotColors = remember(cs.primary, cs.secondary, cs.tertiary) {
+        intArrayOf(cs.primary.toArgb(), cs.secondary.toArgb(), cs.tertiary.toArgb())
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(contentPadding)
-            .padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
 
-        // Top bar matching reference screenshot: brand wordmark + status left, pill metric right
+        // Clean M3 header row
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
-                        .background(AizerColors.Ink),
+                        .background(cs.primaryContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.GraphicEq,
                         contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(21.dp)
+                        tint = cs.onPrimaryContainer,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
                 Column {
                     Text(
                         text = "aizer",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp,
-                            letterSpacing = (-0.4).sp
-                        ),
-                        color = AizerColors.Ink
+                        style = MaterialTheme.typography.titleLarge,
+                        color = cs.onSurface
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(if (overlayRunning) AizerColors.MintOk else AizerColors.SkyActive)
+                                .background(if (overlayRunning) AizerStatusColors.ActiveMint else cs.primary)
                         )
                         Text(
                             text = if (overlayRunning) "Көпіршік белсенді" else "Оффлайн дайын",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AizerColors.InkMuted
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant
                         )
                     }
                 }
             }
+
             if (updateAvailableVersion != null) {
-                Box(modifier = Modifier.clickable(onClick = onOpenUpdate)) {
-                    PillBadge(
-                        text = "v$updateAvailableVersion ↑",
-                        backgroundColor = AizerColors.Ink,
-                        contentColor = Color.White
-                    )
-                }
+                M3TonalBadge(
+                    text = "v$updateAvailableVersion ↑",
+                    containerColor = cs.primary,
+                    contentColor = cs.onPrimary,
+                    modifier = Modifier.clickable(onClick = onOpenUpdate)
+                )
             } else {
-                PillBadge(
+                M3TonalBadge(
                     text = "$storageMb MB",
-                    backgroundColor = AizerColors.GlassFillStrong
+                    containerColor = cs.surfaceContainerHigh,
+                    contentColor = cs.onSurfaceVariant
                 )
             }
         }
 
-        Spacer(Modifier.height(4.dp))
-
-        // Hero title
         Text(
             text = "Тікелей субтитр",
-            style = MaterialTheme.typography.displaySmall,
-            color = AizerColors.Ink
+            style = MaterialTheme.typography.headlineLarge,
+            color = cs.onSurface,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
         )
 
-        // Hero Frosted Card with Dot-Grid Visualizer (echoes reference "Learning time" dot matrix card!)
-        FrostedCard(
-            modifier = Modifier.fillMaxWidth(),
-            onClick = onOpenVisual
+        // Hero M3 Card: Dot-Grid live preview + SegmentedButton source switch
+        Card(
+            onClick = onOpenVisual,
+            shape = RoundedCornerShape(AizerCorners.HeroCard),
+            colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerHigh),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
@@ -197,179 +212,159 @@ fun HomeScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
                             imageVector = if (settings.defaultAudioSource == AudioSourceMode.MIC)
                                 Icons.Rounded.Mic else Icons.Rounded.SmartDisplay,
                             contentDescription = null,
-                            tint = AizerColors.InkSoft,
-                            modifier = Modifier.size(18.dp)
+                            tint = cs.primary,
+                            modifier = Modifier.size(19.dp)
                         )
                         Text(
                             text = activePack?.titleKk ?: "Қазақша",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = AizerColors.InkSoft
+                            style = MaterialTheme.typography.titleSmall,
+                            color = cs.onSurface
                         )
                     }
-                    Text(
+                    M3TonalBadge(
                         text = if (overlayRunning) "Тірі ағын" else if (settings.visualizerEnabled) "Dot-grid" else "Ықшам",
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontSize = 21.sp,
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = AizerColors.Ink
+                        containerColor = cs.surfaceContainerHighest,
+                        contentColor = cs.onSurfaceVariant
                     )
                 }
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
 
                 DotGridPreview(
                     levels = previewBands,
                     palette = settings.visualizerPalette,
-                    columns = 18,
+                    columns = 20,
                     rows = 6,
                     onDark = false,
+                    symmetric = true,
+                    dynamicStops = dynamicDotColors,
+                    idleColor = cs.onSurface.copy(alpha = 0.12f),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(112.dp)
+                        .height(108.dp)
                 )
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
 
-                // Compact source switcher row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(Color(0x99FFFFFF))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        SourceChip(
-                            label = "Микрофон",
-                            selected = settings.defaultAudioSource == AudioSourceMode.MIC,
-                            onClick = { onToggleSource(AudioSourceMode.MIC) }
-                        )
-                        SourceChip(
-                            label = "Ішкі дыбыс",
-                            selected = settings.defaultAudioSource == AudioSourceMode.INTERNAL,
-                            onClick = { onToggleSource(AudioSourceMode.INTERNAL) }
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    AudioSourceMode.entries.forEachIndexed { idx, mode ->
+                        SegmentedButton(
+                            shape = SegmentedButtonDefaults.itemShape(
+                                index = idx,
+                                count = AudioSourceMode.entries.size
+                            ),
+                            selected = settings.defaultAudioSource == mode,
+                            onClick = { onToggleSource(mode) },
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = cs.secondaryContainer,
+                                activeContentColor = cs.onSecondaryContainer,
+                                inactiveContainerColor = cs.surfaceContainerLowest,
+                                inactiveContentColor = cs.onSurfaceVariant
+                            ),
+                            label = {
+                                Text(
+                                    text = if (mode == AudioSourceMode.MIC) "Микрофон" else "Ішкі дыбыс",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         )
                     }
+                }
+            }
+        }
+
+        // Two tonal summary cards (Permissions + Languages)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Card(
+                onClick = onOpenPermissions,
+                shape = RoundedCornerShape(AizerCorners.GroupedOuter),
+                colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (readyPermissions == totalPermissions) cs.primaryContainer
+                                else cs.tertiaryContainer
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = if (readyPermissions == totalPermissions) cs.onPrimaryContainer
+                            else cs.onTertiaryContainer,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Рұқсаттар", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = if (settings.autoLanguageSwitch) "Авто-тіл ✓" else "Қолмен",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AizerColors.InkMuted
+                        text = "$readyPermissions/$totalPermissions",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = cs.onSurface
+                    )
+                }
+            }
+
+            Card(
+                onClick = onOpenLanguages,
+                shape = RoundedCornerShape(AizerCorners.GroupedOuter),
+                colors = CardDefaults.cardColors(containerColor = cs.surfaceContainerLow),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(cs.secondaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Public,
+                            contentDescription = null,
+                            tint = cs.onSecondaryContainer,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Тілдер", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "$installedCount тіл",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = cs.onSurface
                     )
                 }
             }
         }
 
-        // Two square-ish mini-cards (echoing Streak & Lessons done)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            FrostedCard(
-                modifier = Modifier.weight(1f),
-                onClick = onOpenPermissions
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = null,
-                            tint = if (readyPermissions == totalPermissions) AizerColors.MintOk else AizerColors.AmberWait,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Text(
-                            text = "Рұқсаттар",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = AizerColors.InkSoft
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "$readyPermissions/$totalPermissions",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp),
-                            color = AizerColors.Ink
-                        )
-                        Text(
-                            text = if (readyPermissions == totalPermissions) "дайын" else "баптау",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AizerColors.InkMuted,
-                            modifier = Modifier.padding(bottom = 4.dp)
-                        )
-                    }
-                }
-            }
-
-            FrostedCard(
-                modifier = Modifier.weight(1f),
-                onClick = onOpenLanguages
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Public,
-                            contentDescription = null,
-                            tint = AizerColors.SkyActive,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Text(
-                            text = "Тілдер",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = AizerColors.InkSoft
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "$installedCount",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 26.sp),
-                            color = AizerColors.Ink
-                        )
-                        Text(
-                            text = "жүктелген",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AizerColors.InkMuted,
-                            modifier = Modifier.padding(bottom = 4.dp)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Primary action card (echoing "Continue learning" card with dark circular button)
-        FrostedCard(
-            modifier = Modifier.fillMaxWidth(),
-            onClick = onToggleOverlay
+        // Primary CTA tonal container card (Launch / Stop floating bubble)
+        Card(
+            onClick = onToggleOverlay,
+            shape = RoundedCornerShape(AizerCorners.HeroCard),
+            colors = CardDefaults.cardColors(
+                containerColor = if (overlayRunning) cs.secondaryContainer else cs.primaryContainer,
+                contentColor = if (overlayRunning) cs.onSecondaryContainer else cs.onPrimaryContainer
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
@@ -383,101 +378,55 @@ fun HomeScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xBBFFFFFF)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (overlayRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = AizerColors.Ink,
-                                modifier = Modifier.size(19.dp)
+                        Icon(
+                            imageVector = if (overlayRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Column {
+                            Text(
+                                text = if (overlayRunning) "Көпіршікті тоқтату" else "Көпіршікті қосу",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = if (settings.autoLanguageSwitch) "Авто-тіл қосулы · TikTok / IG" else "Қолмен тіл таңдау · TikTok / IG",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = (if (overlayRunning) cs.onSecondaryContainer else cs.onPrimaryContainer).copy(alpha = 0.78f)
                             )
                         }
-                        Text(
-                            text = if (overlayRunning) "Көпіршікті тоқтату" else "Көпіршікті қосу",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = AizerColors.Ink
-                        )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(AizerColors.Ink),
-                        contentAlignment = Alignment.Center
+                    FilledIconButton(
+                        onClick = onToggleOverlay,
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = cs.primary,
+                            contentColor = cs.onPrimary
+                        ),
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.ArrowOutward,
                             contentDescription = null,
-                            tint = Color.White,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                Box(
+                val progress = if (overlayRunning) 1f else (readyPermissions.toFloat() / totalPermissions.toFloat()).coerceIn(0.15f, 1f)
+                LinearProgressIndicator(
+                    progress = { progress },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x88FFFFFF))
-                ) {
-                    val progress = (readyPermissions.toFloat() / totalPermissions.toFloat()).coerceIn(0.15f, 1f)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(if (overlayRunning) 1f else progress)
-                            .height(5.dp)
-                            .clip(CircleShape)
-                            .background(if (overlayRunning) AizerColors.MintOk else AizerColors.Ink)
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "TikTok · Instagram · барлық қолданба",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AizerColors.InkMuted
-                    )
-                    Text(
-                        text = if (overlayRunning) "Істеп тұр" else "Дайын",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AizerColors.InkSoft
-                    )
-                }
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    color = cs.primary,
+                    trackColor = cs.surface.copy(alpha = 0.55f),
+                    strokeCap = StrokeCap.Round
+                )
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-    }
-}
-
-@Composable
-private fun SourceChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(if (selected) AizerColors.Ink else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) Color.White else AizerColors.InkSoft
-        )
+        Spacer(Modifier.height(8.dp))
     }
 }

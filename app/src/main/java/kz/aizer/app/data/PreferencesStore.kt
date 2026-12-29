@@ -10,6 +10,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kz.aizer.app.asr.ModelCatalog
 
+enum class AppThemeMode(val labelKk: String) {
+    SYSTEM("Жүйелік"),
+    LIGHT("Жарық"),
+    DARK("Қараңғы")
+}
+
 enum class AudioSourceMode(val labelKk: String) {
     MIC("Мик"),
     INTERNAL("Видео")
@@ -22,24 +28,28 @@ enum class VisualizerPosition(val labelKk: String) {
 }
 
 enum class VisualizerPalette(val labelKk: String) {
+    DYNAMIC("Обой"),
     PASTEL("Пастель"),
     VIBRANT("Түрлі-түсті"),
-    MONO("Монохром")
+    MONO("Моно")
 }
 
 enum class AuraTheme(val labelKk: String) {
+    DYNAMIC("Обой"),
     PASTEL("Пастель"),
     OCEAN("Көгілдір"),
     LILAC("Лаванда")
 }
 
 data class AizerSettings(
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true,
     val defaultAudioSource: AudioSourceMode = AudioSourceMode.MIC,
     val autoLanguageSwitch: Boolean = true,
     val activePackId: String = ModelCatalog.DEFAULT_PACK_ID,
     val pinnedPackId: String? = null,
     val auraEnabled: Boolean = true,
-    val auraTheme: AuraTheme = AuraTheme.PASTEL,
+    val auraTheme: AuraTheme = AuraTheme.DYNAMIC,
     val auraIntensity: Float = 0.78f,
     val visualizerEnabled: Boolean = true,
     val visualizerInTikTok: Boolean = true,
@@ -47,9 +57,9 @@ data class AizerSettings(
     val visualizerInAllApps: Boolean = false,
     val visualizerPosition: VisualizerPosition = VisualizerPosition.BOTTOM,
     val visualizerOffsetFraction: Float = 0.08f,
-    val visualizerPalette: VisualizerPalette = VisualizerPalette.PASTEL,
+    val visualizerPalette: VisualizerPalette = VisualizerPalette.DYNAMIC,
     val captionFontSp: Float = 17f,
-    val overlayOpacity: Float = 0.86f,
+    val overlayOpacity: Float = 0.88f,
     val autoCollapseSeconds: Float = 10f,
     val updateSourceUrl: String = DEFAULT_UPDATE_SOURCE
 ) {
@@ -62,6 +72,8 @@ private val Context.aizerDataStore by preferencesDataStore(name = "aizer_setting
 
 class PreferencesStore(private val context: Context) {
     private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val AUDIO_SOURCE = stringPreferencesKey("audio_source")
         val AUTO_LANG = booleanPreferencesKey("auto_lang")
         val ACTIVE_PACK = stringPreferencesKey("active_pack")
@@ -82,60 +94,41 @@ class PreferencesStore(private val context: Context) {
         val UPDATE_SOURCE_URL = stringPreferencesKey("update_source_url")
     }
 
-    val settingsFlow: Flow<AizerSettings> = context.aizerDataStore.data.map { p ->
-        AizerSettings(
-            defaultAudioSource = p[Keys.AUDIO_SOURCE]?.let { runCatching { AudioSourceMode.valueOf(it) }.getOrNull() }
-                ?: AudioSourceMode.MIC,
-            autoLanguageSwitch = p[Keys.AUTO_LANG] ?: true,
-            activePackId = p[Keys.ACTIVE_PACK] ?: ModelCatalog.DEFAULT_PACK_ID,
-            pinnedPackId = p[Keys.PINNED_PACK]?.takeIf { it.isNotBlank() },
-            auraEnabled = p[Keys.AURA_ENABLED] ?: true,
-            auraTheme = p[Keys.AURA_THEME]?.let { runCatching { AuraTheme.valueOf(it) }.getOrNull() }
-                ?: AuraTheme.PASTEL,
-            auraIntensity = p[Keys.AURA_INTENSITY] ?: 0.78f,
-            visualizerEnabled = p[Keys.VIS_ENABLED] ?: true,
-            visualizerInTikTok = p[Keys.VIS_TIKTOK] ?: true,
-            visualizerInInstagram = p[Keys.VIS_INSTAGRAM] ?: true,
-            visualizerInAllApps = p[Keys.VIS_ALL] ?: false,
-            visualizerPosition = p[Keys.VIS_POS]?.let { runCatching { VisualizerPosition.valueOf(it) }.getOrNull() }
-                ?: VisualizerPosition.BOTTOM,
-            visualizerOffsetFraction = p[Keys.VIS_OFFSET] ?: 0.08f,
-            visualizerPalette = p[Keys.VIS_PALETTE]?.let { runCatching { VisualizerPalette.valueOf(it) }.getOrNull() }
-                ?: VisualizerPalette.PASTEL,
-            captionFontSp = p[Keys.FONT_SP] ?: 17f,
-            overlayOpacity = p[Keys.OVERLAY_OPACITY] ?: 0.86f,
-            autoCollapseSeconds = p[Keys.AUTO_COLLAPSE] ?: 10f,
-            updateSourceUrl = p[Keys.UPDATE_SOURCE_URL]?.takeIf { it.isNotBlank() } ?: AizerSettings.DEFAULT_UPDATE_SOURCE
-        )
-    }
+    private fun readFrom(p: androidx.datastore.preferences.core.Preferences): AizerSettings = AizerSettings(
+        themeMode = p[Keys.THEME_MODE]?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() }
+            ?: AppThemeMode.SYSTEM,
+        dynamicColor = p[Keys.DYNAMIC_COLOR] ?: true,
+        defaultAudioSource = p[Keys.AUDIO_SOURCE]?.let { runCatching { AudioSourceMode.valueOf(it) }.getOrNull() }
+            ?: AudioSourceMode.MIC,
+        autoLanguageSwitch = p[Keys.AUTO_LANG] ?: true,
+        activePackId = p[Keys.ACTIVE_PACK] ?: ModelCatalog.DEFAULT_PACK_ID,
+        pinnedPackId = p[Keys.PINNED_PACK]?.takeIf { it.isNotBlank() },
+        auraEnabled = p[Keys.AURA_ENABLED] ?: true,
+        auraTheme = p[Keys.AURA_THEME]?.let { runCatching { AuraTheme.valueOf(it) }.getOrNull() }
+            ?: AuraTheme.DYNAMIC,
+        auraIntensity = p[Keys.AURA_INTENSITY] ?: 0.78f,
+        visualizerEnabled = p[Keys.VIS_ENABLED] ?: true,
+        visualizerInTikTok = p[Keys.VIS_TIKTOK] ?: true,
+        visualizerInInstagram = p[Keys.VIS_INSTAGRAM] ?: true,
+        visualizerInAllApps = p[Keys.VIS_ALL] ?: false,
+        visualizerPosition = p[Keys.VIS_POS]?.let { runCatching { VisualizerPosition.valueOf(it) }.getOrNull() }
+            ?: VisualizerPosition.BOTTOM,
+        visualizerOffsetFraction = p[Keys.VIS_OFFSET] ?: 0.08f,
+        visualizerPalette = p[Keys.VIS_PALETTE]?.let { runCatching { VisualizerPalette.valueOf(it) }.getOrNull() }
+            ?: VisualizerPalette.DYNAMIC,
+        captionFontSp = p[Keys.FONT_SP] ?: 17f,
+        overlayOpacity = p[Keys.OVERLAY_OPACITY] ?: 0.88f,
+        autoCollapseSeconds = p[Keys.AUTO_COLLAPSE] ?: 10f,
+        updateSourceUrl = p[Keys.UPDATE_SOURCE_URL]?.takeIf { it.isNotBlank() } ?: AizerSettings.DEFAULT_UPDATE_SOURCE
+    )
+
+    val settingsFlow: Flow<AizerSettings> = context.aizerDataStore.data.map { readFrom(it) }
 
     suspend fun update(transform: (AizerSettings) -> AizerSettings) {
         context.aizerDataStore.edit { p ->
-            val current = AizerSettings(
-                defaultAudioSource = p[Keys.AUDIO_SOURCE]?.let { runCatching { AudioSourceMode.valueOf(it) }.getOrNull() }
-                    ?: AudioSourceMode.MIC,
-                autoLanguageSwitch = p[Keys.AUTO_LANG] ?: true,
-                activePackId = p[Keys.ACTIVE_PACK] ?: ModelCatalog.DEFAULT_PACK_ID,
-                pinnedPackId = p[Keys.PINNED_PACK]?.takeIf { it.isNotBlank() },
-                auraEnabled = p[Keys.AURA_ENABLED] ?: true,
-                auraTheme = p[Keys.AURA_THEME]?.let { runCatching { AuraTheme.valueOf(it) }.getOrNull() }
-                    ?: AuraTheme.PASTEL,
-                auraIntensity = p[Keys.AURA_INTENSITY] ?: 0.78f,
-                visualizerEnabled = p[Keys.VIS_ENABLED] ?: true,
-                visualizerInTikTok = p[Keys.VIS_TIKTOK] ?: true,
-                visualizerInInstagram = p[Keys.VIS_INSTAGRAM] ?: true,
-                visualizerInAllApps = p[Keys.VIS_ALL] ?: false,
-                visualizerPosition = p[Keys.VIS_POS]?.let { runCatching { VisualizerPosition.valueOf(it) }.getOrNull() }
-                    ?: VisualizerPosition.BOTTOM,
-                visualizerOffsetFraction = p[Keys.VIS_OFFSET] ?: 0.08f,
-                visualizerPalette = p[Keys.VIS_PALETTE]?.let { runCatching { VisualizerPalette.valueOf(it) }.getOrNull() }
-                    ?: VisualizerPalette.PASTEL,
-                captionFontSp = p[Keys.FONT_SP] ?: 17f,
-                overlayOpacity = p[Keys.OVERLAY_OPACITY] ?: 0.86f,
-                autoCollapseSeconds = p[Keys.AUTO_COLLAPSE] ?: 10f,
-                updateSourceUrl = p[Keys.UPDATE_SOURCE_URL]?.takeIf { it.isNotBlank() } ?: AizerSettings.DEFAULT_UPDATE_SOURCE
-            )
-            val next = transform(current)
+            val next = transform(readFrom(p))
+            p[Keys.THEME_MODE] = next.themeMode.name
+            p[Keys.DYNAMIC_COLOR] = next.dynamicColor
             p[Keys.AUDIO_SOURCE] = next.defaultAudioSource.name
             p[Keys.AUTO_LANG] = next.autoLanguageSwitch
             p[Keys.ACTIVE_PACK] = next.activePackId

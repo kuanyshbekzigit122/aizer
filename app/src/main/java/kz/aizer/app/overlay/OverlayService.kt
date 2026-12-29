@@ -198,8 +198,12 @@ class OverlayService : Service(), OverlayCaptionPanel.Callbacks {
                 val sourceUnset = !expanded
                 settings = s
                 if (sourceUnset) activeSource = s.defaultAudioSource
+                val dyn = if (s.dynamicColor) DynamicOverlayPalette.resolve(this@OverlayService) else null
+                bubbleView.dynamicPalette = dyn
+                auraTrailView.dynamicTrailStops = dyn?.trailStops
                 auraTrailView.auraTheme = s.auraTheme
                 auraTrailView.intensity = s.auraIntensity
+                dotGridWindow.dynamicStops = dyn?.dotStops
                 applyOverlayAppearance()
                 refreshPanelText()
             }

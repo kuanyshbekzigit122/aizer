@@ -4,28 +4,35 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,20 +41,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.launch
+import kz.aizer.app.data.AizerSettings
 import kz.aizer.app.overlay.OverlayService
-import kz.aizer.app.ui.components.FloatingBottomNav
+import kz.aizer.app.ui.components.M3NavigationBar
 import kz.aizer.app.ui.components.NavTabItem
-import kz.aizer.app.ui.components.PastelMeshBackground
 import kz.aizer.app.ui.screens.HomeScreen
 import kz.aizer.app.ui.screens.LanguagesScreen
 import kz.aizer.app.ui.screens.SettingsScreen
 import kz.aizer.app.ui.screens.VisualStudioScreen
+import kz.aizer.app.ui.theme.AizerMotion
 import kz.aizer.app.ui.theme.AizerTheme
+import kz.aizer.app.ui.theme.isAizerDarkTheme
 import kz.aizer.app.update.UpdateUiState
 import kz.aizer.app.watcher.AppWatcherAccessibilityService
 
@@ -68,8 +76,30 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            AizerTheme {
-                AizerRoot()
+            val settings by AizerApp.instance.preferencesStore.settingsFlow.collectAsState(initial = AizerSettings())
+            val darkTheme = isAizerDarkTheme(settings.themeMode)
+
+            DisposableEffect(darkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    }
+                )
+                onDispose {}
+            }
+
+            AizerTheme(
+                themeMode = settings.themeMode,
+                dynamicColor = settings.dynamicColor
+            ) {
+                AizerRoot(settings)
             }
         }
     }
@@ -149,9 +179,8 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun AizerRoot() {
+    private fun AizerRoot(settings: AizerSettings) {
         val app = AizerApp.instance
-        val settings by app.preferencesStore.settingsFlow.collectAsState(initial = kz.aizer.app.data.AizerSettings())
         val installedIds by app.modelManager.installedIds.collectAsState()
         val downloads by app.modelManager.downloads.collectAsState()
         val overlayRunning by OverlayService.isRunning.collectAsState()
@@ -169,7 +198,6 @@ class MainActivity : ComponentActivity() {
             mutableIntStateOf(if (openLangPackId != null) 1 else 0)
         }
 
-        // Trigger recomposition on return from system settings
         @Suppress("UNUSED_EXPRESSION")
         permissionRefreshTick
         val hasMic = hasMicPermission()
@@ -179,116 +207,119 @@ class MainActivity : ComponentActivity() {
 
         val tabs = remember {
             listOf(
-                NavTabItem("home", "Басты", Icons.Rounded.GridView),
-                NavTabItem("langs", "Тілдер", Icons.Rounded.Public),
-                NavTabItem("visual", "Визуал", Icons.Rounded.GraphicEq),
-                NavTabItem("settings", "Баптау", Icons.Rounded.Tune)
+                NavTabItem("home", "Басты", Icons.Outlined.GridView, Icons.Rounded.GridView),
+                NavTabItem("langs", "Тілдер", Icons.Outlined.Public, Icons.Rounded.Public),
+                NavTabItem("visual", "Визуал", Icons.Outlined.GraphicEq, Icons.Rounded.GraphicEq),
+                NavTabItem("settings", "Баптау", Icons.Outlined.Tune, Icons.Rounded.Tune)
             )
         }
 
-        val topPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val contentPadding = PaddingValues(
-            top = topPad + 6.dp,
-            bottom = navBottom + 86.dp
-        )
-
-        PastelMeshBackground {
-            when (selectedTab) {
-                0 -> HomeScreen(
-                    settings = settings,
-                    installedCount = installedIds.size.coerceAtLeast(1),
-                    storageMb = app.modelManager.installedStorageMb().coerceAtLeast(36),
-                    overlayRunning = overlayRunning,
-                    readyPermissions = readyPerms,
-                    totalPermissions = 3,
-                    liveBands = liveBands,
-                    updateAvailableVersion = (updateState as? UpdateUiState.Available)?.info?.versionName,
-                    onToggleOverlay = { toggleOverlayService() },
-                    onOpenPermissions = { selectedTab = 3 },
-                    onOpenLanguages = { selectedTab = 1 },
-                    onOpenVisual = { selectedTab = 2 },
-                    onOpenUpdate = { selectedTab = 3 },
-                    onToggleSource = { mode ->
-                        scope.launch { app.preferencesStore.update { it.copy(defaultAudioSource = mode) } }
-                    },
-                    contentPadding = contentPadding
-                )
-                1 -> LanguagesScreen(
-                    installedIds = installedIds,
-                    activePackId = settings.activePackId,
-                    downloads = downloads,
-                    initialDetailPackId = openLangPackId,
-                    onClearInitialDetail = { openLangPackId = null },
-                    onDownload = { id -> scope.launch { app.modelManager.downloadPack(id) } },
-                    onCancelDownload = { id -> app.modelManager.cancelDownload(id) },
-                    onDelete = { id ->
-                        app.modelManager.deletePack(id)
-                        if (settings.activePackId == id) {
-                            scope.launch {
-                                app.preferencesStore.update { it.copy(activePackId = "kk-ky", pinnedPackId = null) }
-                            }
-                        }
-                    },
-                    onSetActive = { id ->
-                        scope.launch {
-                            app.preferencesStore.update { it.copy(activePackId = id, pinnedPackId = id) }
-                        }
-                    },
-                    contentPadding = contentPadding
-                )
-                2 -> VisualStudioScreen(
-                    settings = settings,
-                    onUpdate = { fn -> scope.launch { app.preferencesStore.update(fn) } },
-                    contentPadding = contentPadding
-                )
-                else -> SettingsScreen(
-                    settings = settings,
-                    hasMic = hasMic,
-                    hasOverlay = hasOverlay,
-                    hasAccessibility = hasAccessibility,
-                    updateState = updateState,
-                    onRequestMic = { requestMicAndNotif() },
-                    onRequestOverlay = { requestOverlayPermission() },
-                    onOpenAccessibility = { openAccessibilitySettings() },
-                    onOpenBatterySettings = { openBatteryOptimization() },
-                    onCheckUpdate = { url ->
-                        scope.launch {
-                            app.preferencesStore.update { it.copy(updateSourceUrl = url.trim()) }
-                            app.appUpdater.checkForUpdate(url)
-                        }
-                    },
-                    onDownloadUpdate = {
-                        val avail = (updateState as? UpdateUiState.Available)?.info ?: return@SettingsScreen
-                        scope.launch { app.appUpdater.downloadAndInstall(avail) }
-                    },
-                    onOpenInstallPermission = {
-                        val pending = (updateState as? UpdateUiState.NeedsInstallPermission)?.info
-                        app.appUpdater.openInstallPermissionSettings()
-                        if (pending != null) {
-                            app.appUpdater.markAvailable(pending)
-                        }
-                    },
-                    onLaunchDownloadedApk = {
-                        val ready = (updateState as? UpdateUiState.ReadyToInstall)?.apkFile ?: return@SettingsScreen
-                        app.appUpdater.launchInstaller(ready)
-                    },
-                    onUpdate = { fn -> scope.launch { app.preferencesStore.update(fn) } },
-                    contentPadding = contentPadding
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = navBottom + 16.dp),
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                FloatingBottomNav(
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.surface,
+            bottomBar = {
+                M3NavigationBar(
                     items = tabs,
                     selectedIndex = selectedTab,
                     onSelect = { selectedTab = it }
                 )
+            }
+        ) { innerPadding ->
+            val contentPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding(),
+                bottom = innerPadding.calculateBottomPadding() + 8.dp
+            )
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    fadeIn(animationSpec = AizerMotion.effectsDefault()) togetherWith
+                        fadeOut(animationSpec = AizerMotion.effectsDefault())
+                },
+                label = "tabTransition"
+            ) { tab ->
+                when (tab) {
+                    0 -> HomeScreen(
+                        settings = settings,
+                        installedCount = installedIds.size.coerceAtLeast(1),
+                        storageMb = app.modelManager.installedStorageMb().coerceAtLeast(36),
+                        overlayRunning = overlayRunning,
+                        readyPermissions = readyPerms,
+                        totalPermissions = 3,
+                        liveBands = liveBands,
+                        updateAvailableVersion = (updateState as? UpdateUiState.Available)?.info?.versionName,
+                        onToggleOverlay = { toggleOverlayService() },
+                        onOpenPermissions = { selectedTab = 3 },
+                        onOpenLanguages = { selectedTab = 1 },
+                        onOpenVisual = { selectedTab = 2 },
+                        onOpenUpdate = { selectedTab = 3 },
+                        onToggleSource = { mode ->
+                            scope.launch { app.preferencesStore.update { it.copy(defaultAudioSource = mode) } }
+                        },
+                        contentPadding = contentPadding
+                    )
+                    1 -> LanguagesScreen(
+                        installedIds = installedIds,
+                        activePackId = settings.activePackId,
+                        downloads = downloads,
+                        initialDetailPackId = openLangPackId,
+                        onClearInitialDetail = { openLangPackId = null },
+                        onDownload = { id -> scope.launch { app.modelManager.downloadPack(id) } },
+                        onCancelDownload = { id -> app.modelManager.cancelDownload(id) },
+                        onDelete = { id ->
+                            app.modelManager.deletePack(id)
+                            if (settings.activePackId == id) {
+                                scope.launch {
+                                    app.preferencesStore.update { it.copy(activePackId = "kk-ky", pinnedPackId = null) }
+                                }
+                            }
+                        },
+                        onSetActive = { id ->
+                            scope.launch {
+                                app.preferencesStore.update { it.copy(activePackId = id, pinnedPackId = id) }
+                            }
+                        },
+                        contentPadding = contentPadding
+                    )
+                    2 -> VisualStudioScreen(
+                        settings = settings,
+                        onUpdate = { fn -> scope.launch { app.preferencesStore.update(fn) } },
+                        contentPadding = contentPadding
+                    )
+                    else -> SettingsScreen(
+                        settings = settings,
+                        hasMic = hasMic,
+                        hasOverlay = hasOverlay,
+                        hasAccessibility = hasAccessibility,
+                        updateState = updateState,
+                        onRequestMic = { requestMicAndNotif() },
+                        onRequestOverlay = { requestOverlayPermission() },
+                        onOpenAccessibility = { openAccessibilitySettings() },
+                        onOpenBatterySettings = { openBatteryOptimization() },
+                        onCheckUpdate = { url ->
+                            scope.launch {
+                                app.preferencesStore.update { it.copy(updateSourceUrl = url.trim()) }
+                                app.appUpdater.checkForUpdate(url)
+                            }
+                        },
+                        onDownloadUpdate = {
+                            val avail = (updateState as? UpdateUiState.Available)?.info ?: return@SettingsScreen
+                            scope.launch { app.appUpdater.downloadAndInstall(avail) }
+                        },
+                        onOpenInstallPermission = {
+                            val pending = (updateState as? UpdateUiState.NeedsInstallPermission)?.info
+                            app.appUpdater.openInstallPermissionSettings()
+                            if (pending != null) {
+                                app.appUpdater.markAvailable(pending)
+                            }
+                        },
+                        onLaunchDownloadedApk = {
+                            val ready = (updateState as? UpdateUiState.ReadyToInstall)?.apkFile ?: return@SettingsScreen
+                            app.appUpdater.launchInstaller(ready)
+                        },
+                        onUpdate = { fn -> scope.launch { app.preferencesStore.update(fn) } },
+                        contentPadding = contentPadding
+                    )
+                }
             }
         }
     }

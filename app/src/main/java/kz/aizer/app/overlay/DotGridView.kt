@@ -40,8 +40,14 @@ object DotGridColors {
         Color.parseColor("#B8CCE2")
     )
 
-    fun colorFor(columnFraction: Float, rowFraction: Float, palette: VisualizerPalette): Int {
+    fun colorFor(
+        columnFraction: Float,
+        rowFraction: Float,
+        palette: VisualizerPalette,
+        dynamicStops: IntArray? = null
+    ): Int {
         val stops = when (palette) {
+            VisualizerPalette.DYNAMIC -> if (dynamicStops != null && dynamicStops.size >= 2) dynamicStops else pastelStops
             VisualizerPalette.PASTEL -> pastelStops
             VisualizerPalette.VIBRANT -> vibrantStops
             VisualizerPalette.MONO -> monoStops
@@ -74,7 +80,13 @@ class DotGridView(
     private val rows: Int = 7
 ) : View(context) {
 
-    var palette: VisualizerPalette = VisualizerPalette.PASTEL
+    var palette: VisualizerPalette = VisualizerPalette.DYNAMIC
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    var dynamicStops: IntArray? = null
         set(value) {
             field = value
             invalidate()
@@ -190,7 +202,7 @@ class DotGridView(
                 }
 
                 val cy = rowCenterY(r, cellH)
-                val baseColor = DotGridColors.colorFor(colFrac, rowFrac, palette)
+                val baseColor = DotGridColors.colorFor(colFrac, rowFrac, palette, dynamicStops)
                 val finalAlpha = ((115f + 140f * intensity) * speechPresence).toInt().coerceIn(0, 255)
 
                 // Soft luminous bloom halo on bright dots
@@ -240,13 +252,15 @@ fun DotGridPreview(
     columns: Int = 22,
     rows: Int = 6,
     onDark: Boolean = false,
-    symmetric: Boolean = false
+    symmetric: Boolean = false,
+    dynamicStops: IntArray? = null,
+    idleColor: androidx.compose.ui.graphics.Color? = null
 ) {
     Canvas(modifier = modifier) {
         val cellW = size.width / columns
         val cellH = size.height / rows
         val radius = min(cellW, cellH) * 0.35f
-        val idle = if (onDark) {
+        val idle = idleColor ?: if (onDark) {
             androidx.compose.ui.graphics.Color.White.copy(alpha = 0.14f)
         } else {
             androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f)
@@ -276,7 +290,7 @@ fun DotGridPreview(
                     }
                 } else {
                     val rowFrac = if (rows > 1) r.toFloat() / (rows - 1) else 0f
-                    val colInt = DotGridColors.colorFor(colFrac, rowFrac, palette)
+                    val colInt = DotGridColors.colorFor(colFrac, rowFrac, palette, dynamicStops)
                     val color = androidx.compose.ui.graphics.Color(colInt)
                     if (rowIntensity > 0.38f) {
                         drawCircle(

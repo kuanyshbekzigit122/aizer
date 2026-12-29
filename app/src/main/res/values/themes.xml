@@ -4,7 +4,7 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowBackground">#DCE9EE</item>
+        <item name="android:windowBackground">#F7F9FC</item>
     </style>
 
     <style name="Theme.Aizer.Translucent" parent="android:Theme.Translucent.NoTitleBar">

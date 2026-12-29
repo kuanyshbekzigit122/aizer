@@ -37,7 +37,8 @@ class AuraTrailView(context: Context) : View(context) {
         val color: Int
     )
 
-    var auraTheme: AuraTheme = AuraTheme.PASTEL
+    var auraTheme: AuraTheme = AuraTheme.DYNAMIC
+    var dynamicTrailStops: IntArray? = null
     var intensity: Float = 0.78f
     var onIdle: (() -> Unit)? = null
 
@@ -51,6 +52,11 @@ class AuraTrailView(context: Context) : View(context) {
     private var colorPhase = 0
 
     private fun paletteColors(): IntArray = when (auraTheme) {
+        AuraTheme.DYNAMIC -> dynamicTrailStops?.takeIf { it.size >= 2 } ?: intArrayOf(
+            Color.parseColor("#83C9E2"),
+            Color.parseColor("#B5B6F3"),
+            Color.parseColor("#E3A6DE")
+        )
         AuraTheme.PASTEL -> intArrayOf(
             Color.parseColor("#83C9E2"),
             Color.parseColor("#B5B6F3"),
